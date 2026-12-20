@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, copyFil
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
+import { features } from './feature-defaults.js';
 
 const require = createRequire(import.meta.url);
 export const root = dirname(fileURLToPath(import.meta.url));
@@ -25,13 +26,19 @@ function writeFile(name, value) {
 }
 const writeJson = (name, value) => writeFile(name, JSON.stringify(value, null, 2));
 export function config() {
-  return {
+  const base = {
     guild_id: process.env.GUILD_ID || '',
     application_channel: '1571878562988826724',
     members_channel: '1584190012226797609',
     voice_lobby: process.env.VOICE_LOBBY_ID || '',
     ...readJson('bot-config.json', {})
   };
+  if (!Array.isArray(base.voice_hubs) && !base.voice_lobby) {
+    const legacy = base.guild_id ? one('SELECT lobby FROM settings WHERE guild=?', base.guild_id)
+      : one('SELECT lobby FROM settings LIMIT 1');
+    if (legacy) base.voice_lobby = legacy.lobby;
+  }
+  return features(base);
 }
 export const saveConfig = value => writeJson('bot-config.json', value);
 export const token = () => readJson('secrets.json', {}).token || process.env.DISCORD_TOKEN || '';
@@ -53,6 +60,10 @@ db.exec(`
   );
   CREATE TABLE IF NOT EXISTS voices (channel INTEGER PRIMARY KEY, guild INTEGER NOT NULL, owner INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS settings (guild INTEGER PRIMARY KEY, lobby INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS form_details (
+    application INTEGER PRIMARY KEY, form_id TEXT NOT NULL, title TEXT NOT NULL, answers TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS published_panels (channel INTEGER PRIMARY KEY, message INTEGER NOT NULL);
 `);
 function persist() {
   writeFile('clan.sqlite3', db.export());

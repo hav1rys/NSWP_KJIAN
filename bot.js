@@ -3,7 +3,9 @@ import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder,
   TextInputStyle, EmbedBuilder, SlashCommandBuilder, REST, Routes, escapeMarkdown
 } from 'discord.js';
-import { config, token, one, all, run } from './store.js';
+import { config, saveConfig, token, one, all, run } from './store.js';
+import { formPanel, formModal, customEmbed, submitForm, voiceHub, createPersonalVoice,
+  voiceControl, voiceControlSubmit } from './extensions.js';
 
 let client = null;
 let generation = 0;
@@ -31,6 +33,8 @@ const safe = value => escapeMarkdown(String(value)).replace(/@/g, '@\u200b');
 const labels = { pending: 'На рассмотрении', approved: 'Одобрена', rejected: 'Отклонена' };
 const noMentions = { parse: [] };
 function embed(row) {
+  const details = one('SELECT * FROM form_details WHERE application=?', row.id);
+  if (details) return customEmbed(row, details);
   const e = new EmbedBuilder().setColor(0x7861e9)
     .setTitle(`${row.kind === 'player' ? 'Заявка в клан' : 'Заявка софтера'} №${row.id}`)
     .addFields({ name: 'Discord', value: `<@${row.user}>` }, { name: 'Имя', value: safe(row.name) });
@@ -94,7 +98,7 @@ async function submit(i, kind, cfg) {
   return i.editReply(`Заявка №${id} отправлена.`);
 }
 async function review(i, status, cfg) {
-  if (!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+  if (!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild) && !(cfg.reviewer_role && i.member?.roles?.cache?.has(cfg.reviewer_role))) {
     return i.reply({ content: 'Нужны права управления сервером.', ephemeral: true });
   }
   await i.deferReply({ ephemeral: true });
@@ -106,8 +110,12 @@ async function review(i, status, cfg) {
       const channel = await i.guild.channels.fetch(cfg.members_channel);
       if (!channel || channel.type !== ChannelType.GuildText) throw new Error('Канал участников недоступен');
       const previous = one('SELECT message FROM members WHERE guild=? AND user=?', i.guildId, row.user);
-      const content = `**${safe(row.name)}** · <@${row.user}>\nТип: ${row.kind === 'player' ? 'Игрок' : 'Софтёр'}`
-        + (row.nick ? ` · Ник: ${safe(row.nick)}` : '');
+      if (cfg.approved_role) {
+        const member = await i.guild.members.fetch(row.user);
+        await member.roles.add(cfg.approved_role, 'Заявка одобрена');
+      }
+      const content = `**${safe(row.name).slice(0, 100)}** · <@${row.user}>\nТип: ${row.kind === 'player' ? 'Игрок' : row.kind === 'software' ? 'Софтёр' : 'Участник'}`
+        + (row.nick ? ` · Ник: ${safe(row.nick).slice(0, 100)}` : '');
       let msg = previous?.message ? await channel.messages.fetch(previous.message).catch(() => null) : null;
       if (msg) await msg.edit({ content, allowedMentions: noMentions });
       else msg = await channel.send({ content, allowedMentions: noMentions });
@@ -130,34 +138,25 @@ async function setup(i, cfg) {
     return i.editReply('Проверь ID текстовых каналов и права бота.');
   }
   const selected = i.options.getChannel('lobby');
-  if (cfg.voice_lobby && selected && selected.id !== cfg.voice_lobby) {
-    return i.editReply('Измени канал входа в панели управления.');
-  }
-  let lobby = selected || (lobbyId(i.guildId) ? await i.guild.channels.fetch(lobbyId(i.guildId)).catch(() => null) : null);
-  if (cfg.voice_lobby && lobby?.type !== ChannelType.GuildVoice) {
-    return i.editReply('Указанный в панели голосовой канал недоступен. Проверь его ID.');
-  }
+  const existing = cfg.voice_hubs[0]?.id;
+  let lobby = selected || (existing ? await i.guild.channels.fetch(existing).catch(() => null) : null);
   if (lobby?.type !== ChannelType.GuildVoice) {
     lobby = await i.guild.channels.create({ name: '➕ Создать войс', type: ChannelType.GuildVoice });
   }
   run('INSERT OR REPLACE INTO settings (guild,lobby) VALUES (?,?)', i.guildId, lobby.id);
-  await channel.send({ content: '**Заявки в клан**\nВыбери форму. Софтёру нужно загрузить скриншот на Imgur или Япикс и вставить ссылку.', components: [panel()] });
+  if (!cfg.voice_hubs.some(h => h.id === lobby.id)) {
+    saveConfig({ ...config(), voice_hubs: [...cfg.voice_hubs, { id: lobby.id, template: '🔊 {user}', limit: 0, controls: true }] });
+  }
+  await publishForms(i.guildId);
   await i.editReply(`Панель опубликована. Канал входа: <#${lobby.id}>`);
 }
 async function voiceUpdate(before, after, cfg) {
   if (after.member?.user.bot || before.channelId === after.channelId) return;
   if (cfg.guild_id && after.guild.id !== cfg.guild_id) return;
   const guild = after.guild;
-  if (after.channelId && after.channelId === lobbyId(guild.id) && after.member?.voice.channelId === after.channelId) {
-    const channel = await guild.channels.create({ name: ('🔊 ' + after.member.displayName).slice(0, 100),
-      type: ChannelType.GuildVoice, parent: after.channel?.parentId, reason: 'Персональный войс' });
-    run('INSERT INTO voices (channel,guild,owner) VALUES (?,?,?)', channel.id, guild.id, after.id);
-    try { await after.member.voice.setChannel(channel); }
-    catch (error) {
-      await channel.delete().catch(() => {});
-      run('DELETE FROM voices WHERE channel=?', channel.id);
-      throw error;
-    }
+  const hub = voiceHub(after.channelId);
+  if (hub && after.member?.voice.channelId === after.channelId) {
+    await createPersonalVoice(after.member, hub);
   }
   if (before.channelId && one('SELECT channel FROM voices WHERE channel=?', before.channelId)) {
     const channel = guild.channels.cache.get(before.channelId);
@@ -167,6 +166,52 @@ async function voiceUpdate(before, after, cfg) {
       run('DELETE FROM voices WHERE channel=?', before.channelId);
     }
   }
+}
+function targetGuild(id) {
+  if (!client?.isReady()) throw new Error('Сначала подключи бота к Discord.');
+  const guild = id ? client.guilds.cache.get(id) : client.guilds.cache.first();
+  if (!guild) throw new Error('Сервер Discord недоступен.');
+  return guild;
+}
+export async function resources() {
+  const guild = targetGuild(config().guild_id);
+  const channels = await guild.channels.fetch();
+  const roles = await guild.roles.fetch();
+  return {
+    guild: { id: guild.id, name: guild.name },
+    channels: [...channels.values()].filter(Boolean).map(c => ({ id: c.id, name: c.name, type: c.type, parent: c.parentId })),
+    roles: [...roles.values()].filter(Boolean).filter(r => r.id !== guild.id).map(r => ({ id: r.id, name: r.name }))
+  };
+}
+export async function publishForms(guildId, channelId) {
+  const cfg = config();
+  const guild = targetGuild(guildId || cfg.guild_id);
+  const channel = await guild.channels.fetch(channelId || cfg.application_channel);
+  if (channel?.type !== ChannelType.GuildText) throw new Error('Выбери текстовый канал.');
+  if (!cfg.forms.length) throw new Error('Добавь хотя бы одну форму.');
+  const embed = new EmbedBuilder().setColor(0x7861e9).setTitle(cfg.panel_title).setDescription(cfg.panel_description);
+  const payload = { embeds: [embed], components: [formPanel(cfg.forms)], allowedMentions: { parse: [] } };
+  const previous = one('SELECT message FROM published_panels WHERE channel=?', channel.id);
+  let message;
+  if (previous) {
+    try { message = await channel.messages.fetch(previous.message); }
+    catch (error) { if (error.code !== 10008) throw error; }
+  }
+  if (message) await message.edit(payload);
+  else {
+    message = await channel.send(payload);
+    run('INSERT OR REPLACE INTO published_panels (channel,message) VALUES (?,?)', channel.id, message.id);
+  }
+  return channel.id;
+}
+export async function createLobby(name, parentId) {
+  const guild = targetGuild(config().guild_id);
+  if (parentId) {
+    const parent = await guild.channels.fetch(parentId);
+    if (parent?.type !== ChannelType.GuildCategory) throw new Error('Категория не найдена.');
+  }
+  const channel = await guild.channels.create({ name, type: ChannelType.GuildVoice, parent: parentId || undefined });
+  return { id: channel.id, name: channel.name };
 }
 export async function startBot() {
   if (client) return;
@@ -202,13 +247,26 @@ export async function startBot() {
   current.on(Events.InteractionCreate, async i => {
     if (!i.guild || (cfg.guild_id && i.guildId !== cfg.guild_id)) return;
     try {
-      if (i.isChatInputCommand() && i.commandName === 'setup') await setup(i, cfg);
+      const live = config();
+      if (i.isChatInputCommand() && i.commandName === 'setup') await setup(i, live);
+      else if (i.isButton() && i.customId.startsWith('form:')) {
+        const form = live.forms.find(f => f.id === i.customId.slice(5));
+        if (!form) await i.reply({ content: 'Форма больше недоступна.', ephemeral: true });
+        else await i.showModal(formModal(form));
+      }
+      else if (i.isModalSubmit() && i.customId.startsWith('formsubmit:')) {
+        const form = live.forms.find(f => f.id === i.customId.slice(11));
+        if (!form) await i.reply({ content: 'Форма больше недоступна.', ephemeral: true });
+        else await submitForm(i, form, reviewButtons());
+      }
+      else if (i.isButton() && i.customId.startsWith('vc:')) await voiceControl(i);
+      else if (i.isModalSubmit() && i.customId.startsWith('vcform:')) await voiceControlSubmit(i);
       else if (i.isButton() && ['clan:player', 'clan:software'].includes(i.customId)) {
         await i.showModal(modal(i.customId.split(':')[1]));
       } else if (i.isModalSubmit() && ['apply:player', 'apply:software'].includes(i.customId)) {
         await submit(i, i.customId.split(':')[1], cfg);
       } else if (i.isButton() && ['clan:approve', 'clan:reject'].includes(i.customId)) {
-        await review(i, i.customId === 'clan:approve' ? 'approved' : 'rejected', cfg);
+        await review(i, i.customId === 'clan:approve' ? 'approved' : 'rejected', live);
       }
     } catch (error) {
       log('Ошибка взаимодействия: ' + error.message);

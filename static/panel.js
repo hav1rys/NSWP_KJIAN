@@ -3,7 +3,7 @@ const form = document.querySelector("#config-form");
 const $ = selector => document.querySelector(selector);
 let currentPage = "overview";
 let toastTimer;
-const titles = {overview: "Обзор", config: "Настройки", logs: "Журнал"};
+const titles = {overview: "Обзор", config: "Настройки", logs: "Журнал", forms: "Формы заявок", voices: "Голосовые каналы"};
 
 function toast(message) {
   const el = $("#toast");
@@ -31,6 +31,7 @@ function showPage(page) {
   document.querySelectorAll(".nav").forEach(el => el.classList.toggle("active", el.dataset.page === page));
   $("#crumb").textContent = titles[page];
   if (page === "logs") refreshLog();
+  document.dispatchEvent(new CustomEvent("panel-page", {detail: page}));
 }
 
 document.querySelectorAll("[data-page]").forEach(el => {
@@ -40,19 +41,19 @@ document.querySelectorAll("[data-page]").forEach(el => {
 async function refreshState(fill = false) {
   try {
     const state = await api("/api/state");
-    $("#status").className = "status " + (state.running ? "on" : "off");
-    $("#status-text").textContent = state.running ? "Процесс запущен" : "Остановлен";
+    $("#status").className = "status " + (state.ready ? "on" : "off");
+    $("#status-text").textContent = state.ready ? "Подключён к Discord" : state.running ? "Подключение" : "Остановлен";
     $("#status-desc").textContent = state.running
-      ? "Процесс работает. Подключение к Discord можно проверить в журнале."
+      ? "Состояние подключения обновляется автоматически. Ошибки доступны в журнале."
       : "Запусти бота после настройки подключения.";
     $("#start").disabled = state.running;
     $("#stop").disabled = !state.running;
     $("#app-id").textContent = state.config.application_channel;
     $("#member-id").textContent = state.config.members_channel;
-    $("#voice-id").textContent = state.config.voice_lobby || "Через /setup";
+    $("#voice-id").textContent = "Входных каналов " + (state.config.voice_hubs?.length || 0);
     $("#token-state").textContent = state.token_set ? "Токен сохранён." : "Токен ещё не указан.";
     if (fill) {
-      Object.entries(state.config).forEach(([key, value]) => { form.elements[key].value = value; });
+      Object.entries(state.config).forEach(([key, value]) => { if (form.elements[key]) form.elements[key].value = value; });
     }
   } catch (error) {
     $("#status-text").textContent = "Нет связи";

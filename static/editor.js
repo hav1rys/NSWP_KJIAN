@@ -1,0 +1,209 @@
+(() => {
+  const $ = id => document.getElementById(id);
+  let state, selected = 0, loaded = false, resourceData, dirty = false;
+  const uid = () => crypto.randomUUID();
+  const el = (tag, text, cls) => {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (cls) node.className = cls;
+    return node;
+  };
+  function button(text, fn, cls = 'secondary') {
+    const b = el('button', text, cls);
+    b.type = 'button'; b.onclick = fn;
+    return b;
+  }
+  function input(parent, label, value, max, change, type = 'text') {
+    const wrap = el('label', label), field = el('input');
+    field.type = type; field.value = value ?? '';
+    if (max) field.maxLength = max;
+    field.oninput = () => change(field.value);
+    wrap.append(field); parent.append(wrap);
+    return field;
+  }
+  function check(parent, label, value, change) {
+    const wrap = el('label', undefined, 'check-label'), box = el('input');
+    box.type = 'checkbox'; box.checked = value;
+    box.onchange = () => change(box.checked);
+    wrap.append(box, document.createTextNode(label)); parent.append(wrap);
+  }
+  function normalize() {
+    state.forms.forEach(f => f.fields.forEach(x => {
+      x.max_length ||= 500; x.required ??= true; x.paragraph ??= false;
+    }));
+  }
+  async function load() {
+    if (loaded) return;
+    state = await api('/api/features'); normalize(); loaded = true;
+    for (const [id, key] of Object.entries({
+      'panel-title':'panel_title', 'panel-description':'panel_description',
+      'application-channel':'application_channel', 'members-channel':'members_channel',
+      'reviewer-role':'reviewer_role', 'approved-role':'approved_role'
+    })) {
+      $(id).value = state[key] || '';
+      $(id).oninput = () => { state[key] = $(id).value.trim(); dirty = true; preview(); };
+    }
+    renderForms(); renderHubs(); preview();
+    refreshResources();
+  }
+  function preview() {
+    if (!state) return;
+    const root = $('panel-preview');
+    root.replaceChildren(el('strong', state.panel_title), el('p', state.panel_description));
+    const buttons = el('div', undefined, 'actions');
+    state.forms.forEach(f => buttons.append(el('span', f.label || 'Форма', 'preview-button')));
+    root.append(buttons);
+  }
+  async function refreshResources() {
+    try {
+      resourceData = await api('/api/resources');
+      for (const [id, types] of Object.entries({
+        'text-channels':[0], 'voice-channels':[2], 'categories':[4]
+      })) {
+        const list = $(id); list.replaceChildren();
+        resourceData.channels.filter(c => types.includes(c.type)).forEach(c => {
+          const option = el('option'); option.value = c.id; option.label = c.name; list.append(option);
+        });
+      }
+      $('guild-roles').replaceChildren();
+      resourceData.roles.forEach(r => {
+        const option = el('option'); option.value = r.id; option.label = r.name; $('guild-roles').append(option);
+      });
+    } catch { /* ID can still be entered manually while the bot is offline. */ }
+  }
+  function renderForms() {
+    const tabs = $('form-tabs'), editor = $('form-editor');
+    tabs.replaceChildren(); editor.replaceChildren();
+    selected = Math.min(selected, state.forms.length - 1);
+    state.forms.forEach((f, index) => {
+      tabs.append(button(f.label || 'Форма', () => { selected = index; renderForms(); },
+        index === selected ? 'primary' : 'secondary'));
+    });
+    preview();
+    const f = state.forms[selected];
+    if (!f) return;
+    input(editor, 'Текст кнопки', f.label, 80, v => { f.label = v; });
+    input(editor, 'Заголовок формы', f.title, 45, v => { f.title = v; });
+    const heading = el('div', undefined, 'section-title');
+    heading.append(el('h3', 'Вопросы'), button('+ Вопрос', () => {
+      if (f.fields.length >= 5) return toast('Максимум 5 вопросов.');
+      f.fields.push({ id: uid(), label: 'Новый вопрос', required: true, max_length: 500 });
+      renderForms();
+    }));
+    editor.append(heading);
+    f.fields.forEach((x, index) => {
+      const card = el('div', undefined, 'field-card');
+      card.append(el('strong', 'Вопрос ' + (index + 1)));
+      input(card, 'Название', x.label, 45, v => { x.label = v; });
+      input(card, 'Подсказка', x.placeholder, 100, v => { x.placeholder = v; });
+      const line = el('div', undefined, 'actions');
+      check(line, 'Обязательный', x.required, v => { x.required = v; });
+      check(line, 'Длинный ответ', x.paragraph, v => { x.paragraph = v; });
+      card.append(line);
+      const max = input(card, 'Максимум символов', x.max_length, 4, v => { x.max_length = Number(v); }, 'number');
+      max.min = 1; max.max = 1000;
+      const validationLabel = el('label', 'Проверка ответа'), validation = el('select');
+      for (const [value, title] of [['text','Любой текст'], ['number','Число'], ['url','Ссылка']]) {
+        const option = el('option', title); option.value = value; validation.append(option);
+      }
+      validation.value = x.validation || 'text';
+      validation.onchange = () => { x.validation = validation.value; };
+      validationLabel.append(validation); card.append(validationLabel);
+      const actions = el('div', undefined, 'actions');
+      if (index > 0) actions.append(button('↑', () => {
+        [f.fields[index - 1], f.fields[index]] = [f.fields[index], f.fields[index - 1]]; renderForms();
+      }));
+      actions.append(button('Удалить вопрос', () => {
+        if (f.fields.length <= 1) return toast('Оставь хотя бы один вопрос.');
+        f.fields.splice(index, 1); renderForms();
+      }, 'danger'));
+      card.append(actions); editor.append(card);
+    });
+    editor.append(button('Удалить форму', () => {
+      if (state.forms.length <= 1) return toast('Оставь хотя бы одну форму.');
+      if (!confirm('Удалить эту форму? Старые кнопки перестанут её открывать.')) return;
+      state.forms.splice(selected, 1); selected = Math.max(0, selected - 1); renderForms();
+    }, 'danger'));
+  }
+  function renderHubs() {
+    const root = $('hub-editor'); root.replaceChildren();
+    if (!state.voice_hubs.length) {
+      root.append(el('div', 'Входных войсов пока нет. Добавь существующий или создай новый ниже.', 'note'));
+    }
+    state.voice_hubs.forEach((h, index) => {
+      const card = el('div', undefined, 'box');
+      const title = el('div', undefined, 'section-title');
+      const name = resourceData?.channels.find(c => c.id === h.id)?.name || h.id;
+      title.append(el('h2', name), button('Убрать', () => { state.voice_hubs.splice(index, 1); renderHubs(); }, 'danger'));
+      card.append(title);
+      input(card, 'Шаблон имени личного канала', h.template, 100, v => { h.template = v; });
+      card.append(el('p', '{user} — отображаемое имя, {username} — имя аккаунта.', 'hint'));
+      const limit = input(card, 'Лимит участников, 0 — без лимита', h.limit, 2, v => { h.limit = Number(v); }, 'number');
+      limit.min = 0; limit.max = 99;
+      check(card, 'Отправлять владельцу кнопки управления', h.controls !== false, v => { h.controls = v; });
+      root.append(card);
+    });
+  }
+  async function save() {
+    await api('/api/features', state);
+    dirty = false;
+    preview();
+    toast('Настройки сохранены.');
+    await refreshState(true);
+  }
+  document.addEventListener('input', e => {
+    if (e.target.closest('#forms, #voices')) dirty = true;
+  });
+  document.addEventListener('change', e => {
+    if (e.target.closest('#forms, #voices')) dirty = true;
+  });
+  document.addEventListener('click', e => {
+    if (e.target.closest('#form-editor button, #add-form, #hub-editor button, #add-hub')) dirty = true;
+  });
+  window.addEventListener('beforeunload', e => {
+    if (dirty) { e.preventDefault(); e.returnValue = ''; }
+  });
+  document.addEventListener('panel-page', async e => {
+    if (!['forms', 'voices'].includes(e.detail)) return;
+    try { await load(); await refreshResources(); if (e.detail === 'voices') renderHubs(); }
+    catch (error) { toast(error.message); }
+  });
+  $('add-form').onclick = () => {
+    if (!state) return;
+    if (state.forms.length >= 5) return toast('Максимум 5 форм.');
+    state.forms.push({ id: uid(), label: 'Новая форма', title: 'Новая форма',
+      fields: [{ id: 'name', label: 'Имя', required: true, max_length: 80 }] });
+    selected = state.forms.length - 1; renderForms();
+  };
+  $('save-features').onclick = $('save-voices').onclick = async () => {
+    try { if (state) await save(); } catch (error) { toast(error.message); }
+  };
+  $('publish').onclick = async () => {
+    try {
+      if (!state) return;
+      await save();
+      await api('/api/publish', {});
+      toast('Панель заявок опубликована или обновлена.');
+    } catch (error) { toast(error.message); }
+  };
+  $('add-hub').onclick = () => {
+    if (!state) return;
+    const id = $('existing-hub').value.trim();
+    if (!/^\d{17,20}$/.test(id)) return toast('Укажи ID войса.');
+    if (state.voice_hubs.some(h => h.id === id)) return toast('Этот канал уже добавлен.');
+    state.voice_hubs.push({ id, template: '🔊 {user}', limit: 0, controls: true });
+    $('existing-hub').value = ''; renderHubs(); toast('Канал добавлен. Сохрани настройки.');
+  };
+  $('create-hub').onclick = async () => {
+    try {
+      if (!state) return;
+      const name = $('new-hub-name').value.trim();
+      if (!name) return toast('Укажи название канала.');
+      // Save current edits before creating the channel on Discord.
+      await save();
+      const result = await api('/api/lobbies', { name, parent: $('hub-parent').value.trim() });
+      state.voice_hubs.push({ id: result.channel.id, template: '🔊 {user}', limit: 0, controls: true });
+      $('new-hub-name').value = ''; renderHubs(); refreshResources(); toast('Входной канал создан.');
+    } catch (error) { toast(error.message); }
+  };
+})();

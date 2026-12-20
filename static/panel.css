@@ -74,3 +74,17 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:60vh;overflow:auto;ba
 .login-error{color:#ff9292;margin-top:10px}
 @media(max-width:850px){aside{width:190px;padding:24px 12px}main{padding:0 24px 40px}.hero-art{right:-55px;opacity:.45}.cards{grid-template-columns:1fr}article{padding:15px}.card-icon{margin-bottom:6px}}
 @media(max-width:600px){body{display:block}aside{width:100%;height:auto;position:static;border-right:0;border-bottom:1px solid var(--border);padding:12px}.brand{margin:0 0 10px}.nav-caption,.aside-foot{display:none}nav{display:flex}.nav{padding:8px;gap:6px;flex:1;justify-content:center;font-size:13px}.nav svg{width:17px;height:17px}main{padding:0 16px 30px}header{height:45px;margin-bottom:20px}.hero{padding:20px}.hero-art{display:none}}
+textarea,select{display:block;width:100%;margin-top:6px;background:#11121a;border:1px solid #343747;border-radius:9px;padding:11px 12px;color:var(--text);font:inherit}
+textarea{resize:vertical;min-height:80px}
+.editor-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.field-card{background:#141620;border:1px solid var(--border);border-radius:12px;padding:16px;margin:12px 0}
+.field-card .actions{margin-top:10px}
+.check-label{display:flex;align-items:center;gap:8px;margin:6px 12px 6px 0;font-weight:500}
+.check-label input{width:auto;margin:0;accent-color:var(--accent)}
+.danger{background:#38232d;color:#ffabb7;border:1px solid #633443;border-radius:9px;padding:8px 12px}
+.hint{font-size:13px;color:var(--muted);margin:10px 0 18px}
+hr{border:0;border-top:1px solid var(--border);margin:20px 0}
+.discord-preview{background:#24252c;border-left:4px solid #7861e9;border-radius:6px;padding:15px 18px}
+.discord-preview p{color:#c6c7d2;margin:5px 0 12px;white-space:pre-wrap}
+.preview-button{background:#5865f2;color:white;border-radius:5px;padding:5px 10px;font-size:13px}
+@media(max-width:600px){nav{flex-wrap:wrap}.nav{flex:1 1 30%}}

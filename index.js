@@ -4,7 +4,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { root, config, saveConfig, token, saveToken } from './store.js';
-import { startBot, stopBot, botStatus, getLog, log } from './bot.js';
+import { startBot, stopBot, botStatus, getLog, log, resources, publishForms, createLobby } from './bot.js';
 
 const hosted = !!process.env.PORT || process.env.PANEL_HOSTED === '1';
 const port = Number(process.env.PORT || (hosted ? 3000 : 8765));
@@ -95,8 +95,75 @@ app.post('/api/config', (req, res) => {
   const secret = String(req.body.token || '').trim();
   if (secret && (secret.length > 200 || /\s/.test(secret))) return res.status(400).json({ error: 'Проверь токен.' });
   if (secret) saveToken(secret);
-  saveConfig(result);
+  saveConfig({ ...config(), ...result });
   res.json({ ok: true });
+});
+const snowflake = value => typeof value === 'string' && /^\d{17,20}$/.test(value) && BigInt(value) < 2n ** 64n;
+const shortText = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
+const identifier = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,36}$/.test(value);
+app.get('/api/features', (_req, res) => {
+  const c = config();
+  res.json({ forms: c.forms, panel_title: c.panel_title, panel_description: c.panel_description,
+    voice_hubs: c.voice_hubs, reviewer_role: c.reviewer_role, approved_role: c.approved_role,
+    application_channel: c.application_channel, members_channel: c.members_channel });
+});
+app.get('/api/resources', async (_req, res) => {
+  try { res.json(await resources()); }
+  catch (e) { res.status(409).json({ error: e.message }); }
+});
+app.post('/api/features', (req, res) => {
+  const d = req.body || {};
+  const forms = d.forms;
+  const hubs = d.voice_hubs;
+  const invalid = () => res.status(400).json({ error: 'Проверь поля форм и войсов.' });
+  if (!Array.isArray(forms) || forms.length < 1 || forms.length > 5 ||
+      new Set(forms.map(f => f?.id)).size !== forms.length) return invalid();
+  for (const f of forms) {
+    if (!f || !identifier(f.id) || !shortText(f.label, 80) || !shortText(f.title, 45) ||
+        !Array.isArray(f.fields) || f.fields.length < 1 || f.fields.length > 5 ||
+        new Set(f.fields.map(x => x?.id)).size !== f.fields.length) return invalid();
+    for (const x of f.fields) {
+      if (!x || !identifier(x.id) || !shortText(x.label, 45) ||
+          (x.placeholder && (typeof x.placeholder !== 'string' || x.placeholder.length > 100)) ||
+          (x.validation && !['text', 'number', 'url'].includes(x.validation)) ||
+          !Number.isInteger(x.max_length) || x.max_length < 1 || x.max_length > 1000) return invalid();
+    }
+  }
+  if (!Array.isArray(hubs) || hubs.length > 20 || new Set(hubs.map(h => h?.id)).size !== hubs.length) return invalid();
+  for (const h of hubs) {
+    if (!h || !snowflake(h.id) || !shortText(h.template, 100) ||
+        !Number.isInteger(h.limit) || h.limit < 0 || h.limit > 99) return invalid();
+  }
+  if (!shortText(d.panel_title, 256) || !shortText(d.panel_description, 1000) ||
+      !snowflake(d.application_channel) || !snowflake(d.members_channel) ||
+      (d.reviewer_role && !snowflake(d.reviewer_role)) || (d.approved_role && !snowflake(d.approved_role))) return invalid();
+  const cleanForms = forms.map(f => ({ id: f.id, label: f.label.trim(), title: f.title.trim(),
+    fields: f.fields.map(x => ({ id: x.id, label: x.label.trim(), placeholder: String(x.placeholder || ''),
+      required: x.required !== false, paragraph: x.paragraph === true, max_length: x.max_length,
+      validation: x.validation || 'text' })) }));
+  const cleanHubs = hubs.map(h => ({ id: h.id, template: h.template.trim(), limit: h.limit, controls: h.controls !== false }));
+  saveConfig({ ...config(), forms: cleanForms, voice_hubs: cleanHubs,
+    panel_title: d.panel_title.trim(), panel_description: d.panel_description.trim(),
+    application_channel: d.application_channel, members_channel: d.members_channel,
+    reviewer_role: d.reviewer_role || '', approved_role: d.approved_role || '' });
+  res.json({ ok: true });
+});
+app.post('/api/publish', async (_req, res) => {
+  try { const channel = await publishForms(); res.json({ ok: true, channel }); }
+  catch (e) { res.status(400).json({ error: e.message }); }
+});
+app.post('/api/lobbies', async (req, res) => {
+  try {
+    const name = req.body?.name?.trim();
+    const parent = req.body?.parent || '';
+    if (!shortText(name, 100) || (parent && !snowflake(parent))) throw new Error('Проверь название и категорию.');
+    const c = config();
+    if (c.voice_hubs.length >= 20) throw new Error('Достигнут лимит входных войсов.');
+    const channel = await createLobby(name, parent);
+    const live = config();
+    saveConfig({ ...live, voice_hubs: [...live.voice_hubs, { id: channel.id, template: '🔊 {user}', limit: 0, controls: true }] });
+    res.json({ channel });
+  } catch (e) { res.status(400).json({ error: e.message }); }
 });
 app.post('/api/start', async (_req, res) => {
   try { await startBot(); res.json({ ok: true }); }

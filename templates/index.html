@@ -22,13 +22,15 @@
   <div class="nav-caption">РАБОЧЕЕ ПРОСТРАНСТВО</div>
   <nav>
     <button class="nav active" data-page="overview"><svg><use href="#grid"/></svg>Обзор</button>
+    <button class="nav" data-page="forms"><svg><use href="#file"/></svg>Формы заявок</button>
+    <button class="nav" data-page="voices"><svg><use href="#voice"/></svg>Голосовые каналы</button>
     <button class="nav" data-page="config"><svg><use href="#settings"/></svg>Настройки</button>
     <button class="nav" data-page="logs"><svg><use href="#terminal"/></svg>Журнал</button>
   </nav>
-  <div class="aside-foot"><span class="dot"></span> Локальная панель</div>
+  <div class="aside-foot"><span class="dot"></span> Clan Control</div>
 </aside>
 <main>
-  <header><span>Clan Control <b>/</b> <span id="crumb">Обзор</span></span><span class="local">LOCAL</span></header>
+  <header><span>Clan Control <b>/</b> <span id="crumb">Обзор</span></span><span class="local">CONTROL</span></header>
   <section id="overview" class="page">
     <div class="eyebrow">DISCORD BOT</div>
     <h1>Обзор сервера</h1>
@@ -48,8 +50,43 @@
       <article><div class="card-icon blue"><svg><use href="#users"/></svg></div><h3>Участники</h3><p>Список одобренных заявок</p><code id="member-id">—</code></article>
       <article><div class="card-icon teal"><svg><use href="#voice"/></svg></div><h3>Голосовые каналы</h3><p>Персональные временные войсы</p><code id="voice-id">—</code></article>
     </div>
-    <div class="note"><strong>Первый запуск</strong><p>Укажи токен и ID сервера в настройках. Запусти бота и выполни <code>/setup</code> в Discord для публикации формы.</p></div>
+    <div class="note"><strong>Настройка панели</strong><p>Открой «Формы заявок» или «Голосовые каналы». После сохранения форм нажми «Опубликовать в Discord».</p></div>
   </section>
+  <section id="forms" class="page" hidden>
+    <div class="eyebrow">APPLICATIONS</div><h1>Формы заявок</h1>
+    <p class="subtitle">Редактируй вопросы, каналы и роли. Изменения форм применяются к новым открытиям.</p>
+    <div class="box"><h2>Панель в Discord</h2>
+      <label>Заголовок<input id="panel-title" maxlength="256"></label>
+      <label>Описание<textarea id="panel-description" maxlength="1000"></textarea></label>
+      <label>Канал заявок<input id="application-channel" list="text-channels"></label>
+      <label>Канал участников<input id="members-channel" list="text-channels"></label>
+      <label>Роль проверяющего<input id="reviewer-role" list="guild-roles" placeholder="Необязательно, ID роли"></label>
+      <label>Роль после одобрения<input id="approved-role" list="guild-roles" placeholder="Необязательно, ID роли"></label>
+    </div>
+    <div class="box"><h2>Предпросмотр публикации</h2><div id="panel-preview" class="discord-preview"></div></div>
+    <div class="section-title"><h2>Редактор форм</h2><button class="secondary" id="add-form">+ Форма</button></div>
+    <div id="form-tabs" class="editor-tabs"></div>
+    <div id="form-editor" class="box"></div>
+    <div class="actions"><button class="primary" id="save-features">Сохранить</button><button class="secondary" id="publish">Опубликовать / обновить в Discord</button></div>
+    <p class="hint">Discord поддерживает до 5 полей в форме и до 5 форм на одной панели.</p>
+  </section>
+  <section id="voices" class="page" hidden>
+    <div class="eyebrow">VOICE CHANNELS</div><h1>Голосовые каналы</h1>
+    <p class="subtitle">Настрой входные каналы и личные войсы участников.</p>
+    <div id="hub-editor"></div>
+    <div class="box"><h2>Добавить входной канал</h2>
+      <label>ID существующего войса<input id="existing-hub" list="voice-channels" placeholder="Выбери канал или введи ID"></label>
+      <button class="secondary" id="add-hub">Добавить существующий</button>
+      <hr>
+      <label>Название нового канала<input id="new-hub-name" maxlength="100" placeholder="➕ Создать войс"></label>
+      <label>Категория<input id="hub-parent" list="categories" placeholder="ID категории, необязательно"></label>
+      <button class="secondary" id="create-hub">Создать в Discord</button>
+    </div>
+    <button class="primary" id="save-voices">Сохранить настройки войсов</button>
+    <p class="hint">При входе бот создаёт личный канал в категории входного войса. Владелец получает кнопки в текстовом чате своего войса. «Убрать» отключает автоматическое создание для входного канала и сохраняет сам канал в Discord.</p>
+  </section>
+  <datalist id="text-channels"></datalist><datalist id="voice-channels"></datalist>
+  <datalist id="categories"></datalist><datalist id="guild-roles"></datalist>
   <section id="config" class="page" hidden>
     <div class="eyebrow">CONFIGURATION</div><h1>Настройки</h1>
     <p class="subtitle">Изменения применяются при следующем запуске бота.</p>
@@ -63,8 +100,8 @@
       <div class="box"><h2>Каналы</h2>
         <label>ID канала заявок<input name="application_channel" inputmode="numeric" required></label>
         <label>ID канала участников<input name="members_channel" inputmode="numeric" required></label>
-        <label>ID голосового канала входа<input name="voice_lobby" inputmode="numeric" placeholder="Необязательно"></label>
-        <small>Если ID пустой, канал можно создать командой /setup.</small>
+        <input type="hidden" name="voice_lobby">
+        <small>Входные войсы настраиваются в отдельном разделе.</small>
       </div>
       <button class="primary" type="submit">Сохранить настройки</button>
     </form>
@@ -77,5 +114,6 @@
 </main>
 <div id="toast" role="status" hidden></div>
 <script src="{{ url_for('static', filename='panel.js') }}"></script>
+<script src="/static/editor.js"></script>
 </body>
 </html>
