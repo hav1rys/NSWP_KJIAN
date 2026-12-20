@@ -1,6 +1,6 @@
 (() => {
   const $ = id => document.getElementById(id);
-  let data, editing, limit = 100, addMode = 'member';
+  let data, editing, limit = 100, addMode = 'member', loadPromise, liveTimer;
   const importRoles = new Set();
   const el = (tag, text, cls) => {
     const node = document.createElement(tag);
@@ -17,8 +17,13 @@
       const option = el('option', label); option.value = id; option.selected = selected.includes(id); select.append(option);
     }
   }
-  async function load() {
-    data = await api('/api/roster');
+  async function load(refresh = false) {
+    if (loadPromise) { await loadPromise; return load(refresh); }
+    loadPromise = performLoad(refresh);
+    try { await loadPromise; } finally { loadPromise = null; }
+  }
+  async function performLoad(refresh) {
+    data = await api('/api/roster' + (refresh ? '?refresh=1' : ''));
     const previous = $('import-form').value;
     options($('import-form'), data.forms.map(f => [f.id, f.label]), [previous || data.forms[0]?.id]);
     renderImportRoles();
@@ -123,9 +128,10 @@
     };
     formLabel.append(form); root.append(formLabel);
     const selected = data.forms.find(f => f.id === editing.formId);
-    const visibleFields = editing.rank === 'software'
+    const visibleFields = [...(editing.rank === 'software'
       ? [{ id: 'name', label: 'Имя' }]
-      : [{ id: 'name', label: 'Имя' }, { id: 'nick', label: 'Игровой ник' }, { id: 'uid', label: 'UID' }];
+      : [{ id: 'name', label: 'Имя' }, { id: 'nick', label: 'Игровой ник' }, { id: 'uid', label: 'UID' }]),
+      { id: 'extra_id', label: 'Дополнительный ID' }];
     for (const f of visibleFields) {
       const label = el('label', f.label), input = el('input');
       input.value = editing.values[f.id] || ''; input.maxLength = Math.min(f.max_length || 500, 1000);
@@ -198,7 +204,7 @@
   });
   $('roster-filter').oninput = () => { limit = 100; renderList(); };
   $('refresh-roster').onclick = async () => {
-    try { await load(); toast('Роли и группы обновлены.'); } catch (e) { toast(e.message); }
+    try { await load(true); toast('Роли и группы обновлены.'); } catch (e) { toast(e.message); }
   };
   $('clear-roster').onclick = async () => {
     if (!confirm('Удалить всех из списка состава? Роли и ники в Discord сохранятся. Опубликованный состав обновится.')) return;
@@ -258,4 +264,14 @@
     } catch (e) { status.textContent = e.message; toast(e.message); }
     finally { button.disabled = false; }
   };
+  const events = new EventSource('/api/roster/events');
+  const scheduleReload = () => {
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(() => load().catch(error => toast(error.message)), 700);
+  };
+  let connected = false;
+  events.addEventListener('open', () => { if (connected) scheduleReload(); connected = true; });
+  events.addEventListener('roster', scheduleReload);
+  window.addEventListener('pagehide', () => { events.close(); clearTimeout(liveTimer); });
+  window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 })();

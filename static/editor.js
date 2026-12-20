@@ -39,28 +39,30 @@
       'panel-title':'panel_title', 'panel-description':'panel_description',
       'application-channel':'application_channel', 'review-channel':'review_channel', 'members-channel':'members_channel'
     })) {
+      if (!$(id)) continue;
       $(id).value = state[key] || '';
       $(id).oninput = () => { state[key] = $(id).value.trim(); dirty = true; preview(); };
     }
-    $('block-pending').checked = state.block_pending;
-    $('block-pending').onchange = () => { state.block_pending = $('block-pending').checked; };
-    $('cooldown').value = state.rejection_cooldown_hours;
-    $('cooldown').oninput = () => { state.rejection_cooldown_hours = Number($('cooldown').value); };
-    rolePicker($('review-role-picker'), state.review_roles);
+    if ($('block-pending')) {
+      $('block-pending').checked = state.block_pending;
+      $('block-pending').onchange = () => { state.block_pending = $('block-pending').checked; };
+      $('cooldown').value = state.rejection_cooldown_hours;
+      $('cooldown').oninput = () => { state.rejection_cooldown_hours = Number($('cooldown').value); };
+      rolePicker($('review-role-picker'), state.review_roles);
+    }
     renderForms(); renderHubs(); preview();
-    refreshResources();
   }
   function preview() {
-    if (!state) return;
+    if (!state || !$('panel-preview')) return;
     const root = $('panel-preview');
     root.replaceChildren(el('strong', state.panel_title), el('p', state.panel_description));
     const buttons = el('div', undefined, 'actions');
     state.forms.forEach(f => buttons.append(el('span', f.label || 'Форма', 'preview-button')));
     root.append(buttons);
   }
-  async function refreshResources() {
+  async function refreshResources(refresh = false) {
     try {
-      resourceData = await api('/api/resources');
+      resourceData = await api('/api/resources' + (refresh ? '?refresh=1' : ''));
       for (const [id, types] of Object.entries({
         'text-channels':[0], 'voice-channels':[2], 'categories':[4]
       })) {
@@ -105,6 +107,7 @@
     search.oninput = render; root.refreshRoles = render; render();
   }
   function renderForms() {
+    if (!$('form-tabs')) return;
     const tabs = $('form-tabs'), editor = $('form-editor');
     tabs.replaceChildren(); editor.replaceChildren();
     selected = Math.min(selected, state.forms.length - 1);
@@ -178,6 +181,7 @@
     }, 'danger'));
   }
   function renderHubs() {
+    if (!$('hub-editor')) return;
     const root = $('hub-editor'); root.replaceChildren();
     if (!state.voice_hubs.length) {
       root.append(el('div', 'Входных войсов пока нет. Добавь существующий или создай новый ниже.', 'note'));
@@ -235,21 +239,23 @@
     try { await load(); await refreshResources(); if (e.detail === 'voices') renderHubs(); }
     catch (error) { toast(error.message); }
   });
-  $('add-form').onclick = () => {
+  if ($('add-form')) $('add-form').onclick = () => {
     if (!state) return;
     if (state.forms.length >= 5) return toast('Максимум 5 форм.');
     state.forms.push({ id: uid(), label: 'Новая форма', title: 'Новая форма', approved_roles: [], nickname_template: '',
       fields: [{ id: 'name', label: 'Имя', required: true, max_length: 80 }] });
     selected = state.forms.length - 1; renderForms();
   };
-  $('refresh-roles').onclick = async () => {
-    await refreshResources();
+  if ($('refresh-roles')) $('refresh-roles').onclick = async () => {
+    await refreshResources(true);
     toast(resourceData ? 'Роли Discord обновлены.' : 'Бот недоступен. Проверь подключение.');
   };
-  $('save-features').onclick = $('save-voices').onclick = async () => {
+  const saveClick = async () => {
     try { if (state) await save(); } catch (error) { toast(error.message); }
   };
-  $('publish').onclick = async () => {
+  if ($('save-features')) $('save-features').onclick = saveClick;
+  if ($('save-voices')) $('save-voices').onclick = saveClick;
+  if ($('publish')) $('publish').onclick = async () => {
     try {
       if (!state) return;
       await save();
@@ -257,7 +263,7 @@
       toast('Панель заявок опубликована или обновлена.');
     } catch (error) { toast(error.message); }
   };
-  $('add-hub').onclick = () => {
+  if ($('add-hub')) $('add-hub').onclick = () => {
     if (!state) return;
     const id = $('existing-hub').value.trim();
     if (!/^\d{17,20}$/.test(id)) return toast('Укажи ID войса.');
@@ -265,7 +271,7 @@
     state.voice_hubs.push({ id, template: '🔊 {user}', limit: 0, controls: true });
     $('existing-hub').value = ''; renderHubs(); toast('Канал добавлен. Сохрани настройки.');
   };
-  $('create-hub').onclick = async () => {
+  if ($('create-hub')) $('create-hub').onclick = async () => {
     try {
       if (!state) return;
       const name = $('new-hub-name').value.trim();

@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="ru">
 <head>
+  <meta name="panel-page" content="{{ page }}">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf" content="{{ csrf }}">
@@ -204,9 +205,6 @@
   </section>
 </main>
 <div id="toast" role="status" hidden></div>
-<script src="{{ url_for('static', filename='panel.js') }}"></script>
-<script src="/static/editor.js"></script>
-<script src="/static/roster.js"></script>
-<script src="/static/layout.js"></script>
+{{ page_scripts }}
 </body>
 </html>

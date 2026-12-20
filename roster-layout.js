@@ -1,8 +1,8 @@
 import { EmbedBuilder, ChannelType, escapeMarkdown, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { config, saveConfig, one, all, run } from './store.js';
 import { targetGuild } from './bot.js';
-import { listRoster } from './roster.js';
-import { softwareRoleIds, rosterGroups, rosterGroupOrder } from './roster-groups.js';
+import { rosterWithRoles, rosterChanged, scheduleClanRoleSync } from './roster.js';
+import { softwareRoleIds, rosterGroupOrder } from './roster-groups.js';
 
 export function layout() {
   const c = config();
@@ -15,7 +15,15 @@ export function layout() {
     responsibilities: [], ...c.roster_layout, software_roles: softwareRoleIds(c)
   };
 }
-export function saveLayout(value) { saveConfig({ ...config(), roster_layout: value }); }
+export function saveLayout(value) {
+  const cfg = config();
+  const syncKeys = ['leader_roles', 'officer_roles', 'fighter_roles', 'recruit_roles', 'software_roles', 'clan_roles'];
+  const previous = layout();
+  const rolesChanged = syncKeys.some(key => [...(previous[key] || [])].sort().join(',') !==
+    [...(value[key] || [])].sort().join(','));
+  saveConfig({ ...cfg, roster_layout: value }); rosterChanged();
+  if (rolesChanged) scheduleClanRoleSync();
+}
 const guild = () => targetGuild(config().guild_id);
 const clean = value => escapeMarkdown(String(value || '')).replace(/@/g, '@\u200b');
 const color = l => parseInt(l.color.slice(1), 16);
@@ -32,25 +40,18 @@ function sectionEmbeds(title, rows, withUid, colorValue) {
     const uids = part.map(r => prefix + clean(r.uid || '—').slice(0, 40)).join('\n');
     const fields = [{ name: 'Тэг', value: tags, inline: true }];
     if (withUid) fields.push({ name: 'UID', value: uids, inline: true });
+    if (part.some(r => r.extraId)) fields.push({ name: 'Доп. ID', inline: true,
+      value: part.map(r => prefix + clean(r.extraId || '—').slice(0, 40)).join('\n') });
     result.push({ title: i ? title + ' · ' + (Math.floor(i / 18) + 1) : title, color: colorValue, fields });
   }
   return result;
 }
 export async function renderLayout() {
-  const g = guild(), l = layout(), roster = listRoster(), groups = new Map(rosterGroupOrder.map(key => [key, []]));
-  for (let offset = 0; offset < roster.length; offset += 5) {
-    const members = await Promise.all(roster.slice(offset, offset + 5).map(r =>
-      g.members.fetch({ user: r.id, force: true }).then(member => ({ r, member })).catch(error => {
-        if (error.code === 10007) return null;
-        throw error;
-      })));
-    for (const item of members) {
-      if (!item) continue;
-      const { r, member } = item;
-      const entry = { id: r.id, uid: r.values.uid || '' };
-      for (const group of rosterGroups(r, new Set(member.roles.cache.keys()), l)) {
-        groups.get(group).push(entry);
-      }
+  const l = layout(), roster = await rosterWithRoles(l), groups = new Map(rosterGroupOrder.map(key => [key, []]));
+  for (const r of roster) {
+    const entry = { id: r.id, uid: r.values.uid || '', extraId: r.values.extra_id || '' };
+    for (const group of r.groups) {
+      if (groups.has(group)) groups.get(group).push(entry);
     }
   }
   const c = color(l), embeds = [{ title: l.title, color: c }];
@@ -102,7 +103,13 @@ function bundles(embeds) {
   if (current.length) result.push(current);
   return result;
 }
+let publishing;
 export async function publishLayout() {
+  if (publishing) { await publishing; return publishLayout(); }
+  publishing = performPublishLayout();
+  try { return await publishing; } finally { publishing = null; }
+}
+async function performPublishLayout() {
   const g = guild(), l = layout(), channel = await g.channels.fetch(l.channel);
   if (channel?.type !== ChannelType.GuildText) throw new Error('Выбери текстовый канал.');
   const embeds = await renderLayout(), groups = bundles(embeds);
@@ -112,6 +119,7 @@ export async function publishLayout() {
     const controls = new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('clanmanage:member').setLabel('Добавить участника').setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId('clanmanage:software').setLabel('Добавить софтера').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('clanmanage:edit').setLabel('Изменить').setStyle(ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId('clanmanage:exclude').setLabel('Исключить').setStyle(ButtonStyle.Danger)
     );
     const payload = { embeds: group.map(e => new EmbedBuilder(e)), allowedMentions: { parse: [] },
@@ -141,6 +149,6 @@ export function scheduleLayoutUpdate() {
   const l = layout();
   if (!one('SELECT message FROM roster_publications WHERE channel=? LIMIT 1', l.channel)) return;
   clearTimeout(timer);
-  timer = setTimeout(() => publishLayout().catch(error => console.error('Обновление состава:', error.message)), 3000);
+  timer = setTimeout(() => publishLayout().catch(error => console.error('Обновление состава:', error.message)), 1000);
   timer.unref();
 }

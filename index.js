@@ -7,7 +7,7 @@ import { root, config, saveConfig, token, saveToken } from './store.js';
 import { startBot, stopBot, botStatus, getLog, log, resources, publishForms, createLobby } from './bot.js';
 import { checksConfig, normalizeRule } from './checks.js';
 import { rosterWithRoles, rosterOptions, searchMembers, memberProfile, saveMember, importMembers, removeRoster, excludeMember,
-  clearRoster, restoreRoster, hasRosterBackup, onRosterChanged } from './roster.js';
+  clearRoster, restoreRoster, hasRosterBackup, onRosterChanged, onRosterLiveChange } from './roster.js';
 import { layout, saveLayout, renderLayout, publishLayout, scheduleLayoutUpdate } from './roster-layout.js';
 import { DISCORD_ADMIN_ID, discordAuthConfig, newDiscordAuthorization, validDiscordState, discordIdentity } from './discord-auth.js';
 onRosterChanged(scheduleLayoutUpdate);
@@ -125,7 +125,8 @@ app.get('/auth/discord/callback', async (req, res) => {
 });
 
 app.use((req, res, next) => {
-  if (!req.session.auth) return req.path === '/' ? res.redirect('/login') : res.sendStatus(403);
+  if (!req.session.auth) return req.path === '/' || req.path.startsWith('/panel/')
+    ? res.redirect('/login') : res.sendStatus(403);
   if (hosted && discordRequested && req.session.discordId !== DISCORD_ADMIN_ID) return res.sendStatus(403);
 
   if (req.method !== 'GET' && !equal(req.get('X-CSRF-Token'), req.session.csrf)) return res.sendStatus(403);
@@ -139,9 +140,21 @@ app.post('/logout', (req, res) => {
   });
 });
 const html = readFileSync(resolve(root, 'templates/index.html'), 'utf8')
-  .replaceAll("{{ url_for('static', filename='panel.css') }}", '/static/panel.css')
-  .replaceAll("{{ url_for('static', filename='panel.js') }}", '/static/panel.js');
-app.get('/', (req, res) => res.type('html').send(html.replace('{{ csrf }}', req.session.csrf)));
+  .replaceAll("{{ url_for('static', filename='panel.css') }}", '/static/panel.css');
+const pages = ['overview', 'forms', 'voices', 'roster', 'config', 'logs'];
+app.get('/', (_req, res) => res.redirect('/panel/overview'));
+app.get('/panel/:page', (req, res) => {
+  const page = req.params.page;
+  if (!pages.includes(page)) return res.sendStatus(404);
+  const scripts = ['panel', ...(['forms', 'voices'].includes(page) ? ['editor'] : []),
+    ...(page === 'roster' ? ['roster', 'layout'] : [])];
+  const body = html.replace(/<section id="(overview|forms|voices|roster|config|logs)" class="page"[^>]*>[\s\S]*?<\/section>/g,
+    (section, id) => id === page ? section.replace(' class="page" hidden', ' class="page"') : '')
+    .replace('{{ page }}', page).replace('{{ csrf }}', req.session.csrf)
+    .replace('{{ page_scripts }}', scripts.map(name => '<script src="/static/' + name + '.js"></script>').join(''));
+  res.type('html').send(body);
+});
+app.get('/api/status', (_req, res) => res.json(botStatus()));
 app.get('/api/state', (_req, res) => res.json({ config: config(), ...botStatus(), token_set: !!token() }));
 app.get('/api/log', (_req, res) => res.json({ log: getLog() }));
 app.post('/api/config', (req, res) => {
@@ -187,14 +200,26 @@ app.post('/api/roster/layout', rosterRoute(async req => {
     software_roles: [...new Set(d.software_roles ?? layout().software_roles)], software_role_version: 2,
     responsibilities: d.responsibilities.map(r =>
       ({ title: r.title.trim(), text: r.text.trim() })) };
+  const rankRoles = new Set([...result.leader_roles, ...result.officer_roles, ...result.fighter_roles,
+    ...result.recruit_roles, ...result.software_roles]);
+  if (result.clan_roles.some(id => rankRoles.has(id))) throw new Error('Общая роль клана должна отличаться от ролей рангов.');
   for (const k of titles) result[k] = d[k].trim();
   saveLayout(result); return { ok: true };
 }));
 app.post('/api/roster/preview', rosterRoute(async () => ({ embeds: await renderLayout() })));
 app.post('/api/roster/publish', rosterRoute(async () => publishLayout()));
-app.get('/api/roster', rosterRoute(async () => {
+app.get('/api/roster/events', (req, res) => {
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' });
+  res.flushHeaders();
+  res.write(': connected\n\n');
+  const unsubscribe = onRosterLiveChange(() => res.write('event: roster\ndata: {}\n\n'));
+  const heartbeat = setInterval(() => res.write(': heartbeat\n\n'), 25000);
+  req.on('close', () => { clearInterval(heartbeat); unsubscribe(); });
+});
+app.get('/api/roster', rosterRoute(async req => {
   const currentLayout = layout();
-  return { members: await rosterWithRoles(currentLayout), ...await rosterOptions(), layout: currentLayout,
+  const refresh = req.query.refresh === '1';
+  return { members: await rosterWithRoles(currentLayout, refresh), ...await rosterOptions(refresh), layout: currentLayout,
     has_roster_backup: hasRosterBackup() };
 }));
 app.post('/api/roster/clear', rosterRoute(async () => clearRoster()));
@@ -241,8 +266,8 @@ app.get('/api/features', (_req, res) => {
     block_pending: checks.block_pending, rejection_cooldown_hours: checks.rejection_cooldown_hours,
     application_channel: c.application_channel, review_channel: c.review_channel, members_channel: c.members_channel });
 });
-app.get('/api/resources', async (_req, res) => {
-  try { res.json(await resources()); }
+app.get('/api/resources', async (req, res) => {
+  try { res.json(await resources(req.query.refresh === '1')); }
   catch (e) { res.status(409).json({ error: e.message }); }
 });
 app.post('/api/features', (req, res) => {

@@ -1,14 +1,14 @@
 import {
   Client, GatewayIntentBits, Events, ChannelType, PermissionFlagsBits,
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder,
-  TextInputStyle, EmbedBuilder, SlashCommandBuilder, REST, Routes, escapeMarkdown
+  TextInputStyle, EmbedBuilder, SlashCommandBuilder, REST, Routes, escapeMarkdown, StringSelectMenuBuilder
 } from 'discord.js';
 import { config, saveConfig, token, one, all, run } from './store.js';
 import { formPanel, formModal, customEmbed, submitForm, voiceHub } from './extensions.js';
 import { createPersonalVoice, voiceControl, voiceControlSubmit, voiceControlSelect,
   forgetVoicePanel, upgradeVoiceChannel, VoiceControlError } from './voice-controls.js';
 import { canReview, canManageClan, submissionError, fieldError } from './checks.js';
-import { saveMember, rosterChanged, listRoster, excludeMember } from './roster.js';
+import { saveMember, rosterChanged, listRoster, excludeMember, discordRolesChanged, scheduleClanRoleSync } from './roster.js';
 import { clanManagedRoles, admissionRoles } from './roster-groups.js';
 
 let client = null;
@@ -202,11 +202,11 @@ async function addFromRoster(guild, userId, type, name, nick, uid, cfg) {
 async function rosterButton(i) {
   if (!canManageClan(i)) return i.reply({ content: 'Нужна роль лидера или офицера.', ephemeral: true });
   const type = i.customId.split(':')[1];
-  if (!['member', 'software', 'exclude'].includes(type)) return;
+  if (!['member', 'software', 'exclude', 'edit'].includes(type)) return;
   const modal = new ModalBuilder().setCustomId('clanmanageform:' + type)
-    .setTitle(type === 'exclude' ? 'Исключить из клана' : type === 'software' ? 'Добавить софтера' : 'Добавить участника');
+    .setTitle(type === 'edit' ? 'Изменить участника' : type === 'exclude' ? 'Исключить из клана' : type === 'software' ? 'Добавить софтера' : 'Добавить участника');
   const fields = [['id', 'Discord ID']];
-  if (type !== 'exclude') fields.push(['name', 'Имя']);
+  if (!['exclude', 'edit'].includes(type)) fields.push(['name', 'Имя']);
   if (type === 'member') fields.push(['nick', 'Игровой ник'], ['uid', 'UID']);
   for (const [id, label] of fields) modal.addComponents(new ActionRowBuilder().addComponents(
     new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(TextInputStyle.Short)
@@ -218,6 +218,15 @@ async function rosterButtonSubmit(i, cfg) {
   const type = i.customId.split(':')[1], value = key => i.fields.getTextInputValue(key).trim();
   const id = value('id');
   if (!/^\d{17,20}$/.test(id)) return i.reply({ content: 'Укажи Discord ID.', ephemeral: true });
+  if (type === 'edit') {
+    const entry = listRoster().find(r => r.id === id);
+    if (!entry) return i.reply({ content: 'Человек не найден в составе.', ephemeral: true });
+    const menu = new StringSelectMenuBuilder().setCustomId('claneditpick:' + id)
+      .setPlaceholder('Выбери поле для изменения')
+      .addOptions(editFields(entry, cfg).map(f => ({ label: f.label.slice(0, 100), value: f.id })));
+    return i.reply({ content: 'Что изменить у <@' + id + '>?', allowedMentions: { parse: [] },
+      components: [new ActionRowBuilder().addComponents(menu)], ephemeral: true });
+  }
   await i.deferReply({ ephemeral: true });
   try {
     if (type === 'exclude') await excludeMember(id);
@@ -226,6 +235,48 @@ async function rosterButtonSubmit(i, cfg) {
         type === 'member' ? value('uid') : '', cfg);
     } else throw new Error('Неизвестное действие.');
     await i.editReply(type === 'exclude' ? 'Человек исключён из клана.' : 'Человек добавлен в состав.');
+  } catch (e) { await i.editReply(e.message); }
+}
+function editFields(entry, cfg) {
+  const form = cfg.forms.find(f => f.id === entry.form_id);
+  const fields = new Map([
+    ['name', { id: 'name', label: 'Имя' }], ['nick', { id: 'nick', label: 'Игровой ник' }],
+    ['uid', { id: 'uid', label: 'UID' }], ['extra_id', { id: 'extra_id', label: 'Дополнительный ID' }]
+  ]);
+  for (const f of form?.fields || []) {
+    if (/^[a-zA-Z0-9_-]{1,36}$/.test(f.id) && !f.id.startsWith('__') && !fields.has(f.id)) fields.set(f.id, f);
+  }
+  return [...fields.values()].slice(0, 25);
+}
+async function editRosterField(i, cfg) {
+  if (!canManageClan(i)) return i.reply({ content: 'Нужна роль лидера или офицера.', ephemeral: true });
+  const [, id, key] = i.customId.split(':');
+  const entry = listRoster().find(r => r.id === id);
+  const fieldId = i.isStringSelectMenu() ? i.values[0] : key;
+  const field = entry && editFields(entry, cfg).find(f => f.id === fieldId);
+  if (!field) return i.reply({ content: 'Поле или участник больше недоступны.', ephemeral: true });
+  if (i.isStringSelectMenu()) {
+    const input = new TextInputBuilder().setCustomId('value').setLabel(field.label.slice(0, 45))
+      .setStyle(TextInputStyle.Paragraph).setRequired(fieldId === 'name').setMaxLength(1000);
+    if (entry.values[fieldId]) input.setValue(String(entry.values[fieldId]).slice(0, 1000));
+    return i.showModal(new ModalBuilder().setCustomId('claneditform:' + id + ':' + fieldId)
+      .setTitle('Изменить данные').addComponents(new ActionRowBuilder().addComponents(input)));
+  }
+  const value = i.fields.getTextInputValue('value').trim();
+  const error = value && fieldError(entry.form_id, fieldId, value);
+  if (error || (fieldId === 'name' && !value)) return i.reply({ content: error || 'Имя не может быть пустым.', ephemeral: true });
+  if (value && field.validation === 'number' && !/^\d+(?:[.,]\d+)?$/.test(value)) {
+    return i.reply({ content: 'Введи число.', ephemeral: true });
+  }
+  if (value && field.validation === 'url') {
+    try { if (!['http:', 'https:'].includes(new URL(value).protocol)) throw new Error(); }
+    catch { return i.reply({ content: 'Введи ссылку HTTP или HTTPS.', ephemeral: true }); }
+  }
+  await i.deferReply({ ephemeral: true });
+  try {
+    await saveMember(id, entry.form_id, { ...entry.values, [fieldId]: value }, [], false,
+      ['name', 'nick'].includes(fieldId));
+    await i.editReply('Поле сохранено. Для следующего изменения снова нажми «Изменить».');
   } catch (e) { await i.editReply(e.message); }
 }
 async function voiceUpdate(before, after, cfg) {
@@ -260,15 +311,41 @@ export async function memberRoles(userId) {
   const member = await guild.members.fetch({ user: userId, force: true });
   return [...member.roles.cache.keys()];
 }
-export async function resources() {
+let resourceCache, resourcePending;
+function initializeRankRoles(guild) {
+  if (!guild) return;
+  const cfg = config(), layout = { ...(cfg.roster_layout || {}) };
+  const normalize = name => name.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const names = { leader_roles: 'лидер', officer_roles: 'офицер', fighter_roles: 'боец',
+    recruit_roles: 'новобранец', clan_roles: 'соклановец' };
+  let changed = false;
+  for (const [key, name] of Object.entries(names)) {
+    if (layout[key]?.length) continue;
+    const matches = [...guild.roles.cache.values()].filter(role => !role.managed && role.id !== guild.id && normalize(role.name) === name);
+    if (matches.length === 1) { layout[key] = [matches[0].id]; changed = true; }
+  }
+  const shared = new Set(layout.clan_roles || []);
+  for (const key of ['leader_roles', 'officer_roles', 'fighter_roles', 'recruit_roles', 'software_roles']) {
+    if (!Array.isArray(layout[key])) continue;
+    const filtered = layout[key].filter(id => !shared.has(id));
+    if (filtered.length !== layout[key].length) { layout[key] = filtered; changed = true; }
+  }
+  if (changed) {
+    saveConfig({ ...cfg, roster_layout: layout });
+    log('Роли рангов и общая роль определены по названиям.');
+  }
+}
+export async function resources(refresh = false) {
   const guild = targetGuild(config().guild_id);
-  const channels = await guild.channels.fetch();
-  const roles = await guild.roles.fetch();
-  return {
+  if (!refresh && resourceCache?.guild === guild.id && Date.now() - resourceCache.at < 60000) return resourceCache.data;
+  if (!resourcePending) resourcePending = Promise.all([guild.channels.fetch(), guild.roles.fetch()])
+    .then(([channels, roles]) => ({
     guild: { id: guild.id, name: guild.name },
     channels: [...channels.values()].filter(Boolean).map(c => ({ id: c.id, name: c.name, type: c.type, parent: c.parentId })),
     roles: [...roles.values()].filter(Boolean).filter(r => r.id !== guild.id).map(r => ({ id: r.id, name: r.name }))
-  };
+  })).then(data => { resourceCache = { guild: guild.id, at: Date.now(), data }; return data; })
+    .finally(() => { resourcePending = null; });
+  return resourcePending;
 }
 export async function publishForms(guildId, channelId) {
   const cfg = config();
@@ -301,16 +378,21 @@ export async function createLobby(name, parentId) {
   return { id: channel.id, name: channel.name };
 }
 export async function startBot() {
+  resourceCache = null;
   if (client) return;
   const secret = token();
   if (!secret) throw new Error('Укажи DISCORD_TOKEN.');
   const cfg = config();
-  const current = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates] });
+  const current = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildVoiceStates] });
   client = current;
   const gen = ++generation;
   current.once(Events.ClientReady, async ready => {
     if (gen !== generation) return;
     log('Бот подключён: ' + ready.user.tag);
+    try { initializeRankRoles(cfg.guild_id ? ready.guilds.cache.get(cfg.guild_id) : ready.guilds.cache.first()); }
+    catch (error) { log('Настройка ролей: ' + error.message); }
+    scheduleClanRoleSync();
+    rosterChanged();
     try {
       const command = new SlashCommandBuilder().setName('setup').setDescription('Опубликовать формы и настроить войсы')
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
@@ -354,6 +436,8 @@ export async function startBot() {
       else if (i.isChatInputCommand() && i.commandName === 'clan-add') await addClanMember(i, live);
       else if (i.isButton() && i.customId.startsWith('clanmanage:')) await rosterButton(i);
       else if (i.isModalSubmit() && i.customId.startsWith('clanmanageform:')) await rosterButtonSubmit(i, live);
+      else if ((i.isStringSelectMenu() && i.customId.startsWith('claneditpick:')) ||
+        (i.isModalSubmit() && i.customId.startsWith('claneditform:'))) await editRosterField(i, live);
       else if (i.isButton() && i.customId.startsWith('form:')) {
         const form = live.forms.find(f => f.id === i.customId.slice(5));
         if (!form) await i.reply({ content: 'Форма больше недоступна.', ephemeral: true });
@@ -388,6 +472,18 @@ export async function startBot() {
     voiceQueues.set(id, next);
     next.finally(() => { if (voiceQueues.get(id) === next) voiceQueues.delete(id); });
   });
+  current.on(Events.GuildMemberUpdate, (before, after) => {
+    if (cfg.guild_id && after.guild.id !== cfg.guild_id) return;
+    const oldRoles = [...before.roles.cache.keys()].sort().join(',');
+    const newRoles = [...after.roles.cache.keys()].sort().join(',');
+    if (oldRoles !== newRoles) {
+      try { discordRolesChanged(before, after); } catch (error) { log('Обновление ролей: ' + error.message); }
+    }
+  });
+  for (const event of [Events.GuildRoleCreate, Events.GuildRoleUpdate, Events.GuildRoleDelete,
+    Events.ChannelCreate, Events.ChannelUpdate, Events.ChannelDelete]) {
+    current.on(event, () => { resourceCache = null; });
+  }
   current.on(Events.Error, error => log('Discord: ' + error.message));
   try { await current.login(secret); }
   catch (error) {
