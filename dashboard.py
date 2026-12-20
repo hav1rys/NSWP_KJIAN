@@ -5,31 +5,41 @@ import secrets
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
+from collections import defaultdict
 
-from dotenv import dotenv_values, set_key
+from dotenv import dotenv_values, set_key, load_dotenv
 from flask import Flask, abort, jsonify, redirect, render_template, request, session, url_for
 
 from config_store import ROOT, load_config, save_config
 
+load_dotenv(ROOT / ".env")
+HOSTED = bool(os.getenv("PORT") or os.getenv("PANEL_HOSTED") == "1")
+PORT = int(os.getenv("PORT") or 8765)
+PANEL_PASSWORD = os.getenv("PANEL_PASSWORD", "")
+
 app = Flask(__name__)
 app.secret_key = secrets.token_hex(32)
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict",
-                  MAX_CONTENT_LENGTH=16 * 1024)
+                  SESSION_COOKIE_SECURE=HOSTED, MAX_CONTENT_LENGTH=16 * 1024)
 ACCESS_KEY = secrets.token_urlsafe(32)
-PORT = 8765
 process = None
 process_lock = threading.Lock()
+login_attempts = defaultdict(list)
+login_lock = threading.Lock()
 LOG = ROOT / "bot.log"
 
 
 @app.before_request
 def protect_panel():
-    if request.host not in (f"127.0.0.1:{PORT}", f"localhost:{PORT}"):
+    if not HOSTED and request.host not in (f"127.0.0.1:{PORT}", f"localhost:{PORT}"):
         abort(403)
-    if request.endpoint == "login":
+    if request.endpoint in ("login", "health", "static"):
         return
     if not session.get("authenticated"):
+        if HOSTED and request.endpoint == "index":
+            return redirect(url_for("login"))
         abort(403)
     if request.method != "GET":
         supplied = request.headers.get("X-CSRF-Token", "")
@@ -47,13 +57,33 @@ def security_headers(response):
 
 
 @app.get("/login")
+@app.post("/login")
 def login():
-    if not hmac.compare_digest(request.args.get("key", ""), ACCESS_KEY):
+    if HOSTED:
+        if request.method == "GET":
+            return render_template("login.html", error="")
+        address = request.remote_addr or "unknown"
+        now = time.monotonic()
+        with login_lock:
+            recent = [t for t in login_attempts[address] if now - t < 60]
+            if len(recent) >= 10:
+                return render_template("login.html", error="Слишком много попыток. Попробуй через минуту."), 429
+            supplied = request.form.get("password", "")
+            if not PANEL_PASSWORD or not hmac.compare_digest(supplied.encode(), PANEL_PASSWORD.encode()):
+                login_attempts[address] = recent + [now]
+                return render_template("login.html", error="Неверный пароль."), 401
+            login_attempts.pop(address, None)
+    elif not hmac.compare_digest(request.args.get("key", "").encode(), ACCESS_KEY.encode()):
         abort(403)
     session.clear()
     session["authenticated"] = True
     session["csrf"] = secrets.token_urlsafe(32)
     return redirect(url_for("index"))
+
+
+@app.get("/health")
+def health():
+    return jsonify(ok=True)
 
 
 @app.get("/")
@@ -147,7 +177,17 @@ if __name__ == "__main__":
     import logging
     logging.getLogger("werkzeug").disabled = True
     atexit.register(stop_process)
-    address = f"http://127.0.0.1:{PORT}/login?key={ACCESS_KEY}"
-    print(f"Панель управления: {address}", flush=True)
-    threading.Timer(1, lambda: webbrowser.open(address)).start()
-    app.run(host="127.0.0.1", port=PORT, debug=False, use_reloader=False)
+    if HOSTED:
+        if len(PANEL_PASSWORD) < 12:
+            raise SystemExit("Для размещения на хостинге укажи PANEL_PASSWORD (минимум 12 символов).")
+        from waitress import serve
+        if os.getenv("DISCORD_TOKEN"):
+            with app.app_context():
+                start_bot()
+        print(f"Панель управления слушает 0.0.0.0:{PORT}", flush=True)
+        serve(app, host="0.0.0.0", port=PORT, threads=4)
+    else:
+        address = f"http://127.0.0.1:{PORT}/login?key={ACCESS_KEY}"
+        print(f"Панель управления: {address}", flush=True)
+        threading.Timer(1, lambda: webbrowser.open(address)).start()
+        app.run(host="127.0.0.1", port=PORT, debug=False, use_reloader=False)

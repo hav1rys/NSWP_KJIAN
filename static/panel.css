@@ -68,5 +68,9 @@ input::placeholder{color:#777c91}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:60vh;overflow:auto;background:#101118;border:1px solid var(--border);border-radius:10px;padding:15px;color:#c5c6d6;font:12px/1.6 Consolas,monospace;min-height:130px}
 #toast{position:fixed;right:22px;bottom:22px;max-width:380px;padding:13px 18px;background:#302744;border:1px solid #67558d;border-radius:12px;box-shadow:0 8px 28px #0006;z-index:5}
 [hidden]{display:none!important}
+.login-body{display:grid;place-items:center;min-height:100vh;padding:20px}
+.login-box{width:min(420px,100%);margin:0;padding:28px}
+.login-box .primary{margin-top:20px;width:100%}
+.login-error{color:#ff9292;margin-top:10px}
 @media(max-width:850px){aside{width:190px;padding:24px 12px}main{padding:0 24px 40px}.hero-art{right:-55px;opacity:.45}.cards{grid-template-columns:1fr}article{padding:15px}.card-icon{margin-bottom:6px}}
 @media(max-width:600px){body{display:block}aside{width:100%;height:auto;position:static;border-right:0;border-bottom:1px solid var(--border);padding:12px}.brand{margin:0 0 10px}.nav-caption,.aside-foot{display:none}nav{display:flex}.nav{padding:8px;gap:6px;flex:1;justify-content:center;font-size:13px}.nav svg{width:17px;height:17px}main{padding:0 16px 30px}header{height:45px;margin-bottom:20px}.hero{padding:20px}.hero-art{display:none}}
