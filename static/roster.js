@@ -1,6 +1,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   let data, editing, limit = 100, addMode = 'member';
+  const importRoles = new Set();
   const el = (tag, text, cls) => {
     const node = document.createElement(tag);
     if (text !== undefined) node.textContent = text;
@@ -20,8 +21,27 @@
     data = await api('/api/roster');
     const previous = $('import-form').value;
     options($('import-form'), data.forms.map(f => [f.id, f.label]), [previous || data.forms[0]?.id]);
-    options($('import-roles'), data.roles.map(r => [r.id, r.name]));
+    renderImportRoles();
     renderList();
+  }
+  function renderImportRoles() {
+    if (!data) return;
+    const root = $('import-roles'), query = $('import-role-search').value.trim().toLowerCase();
+    const valid = new Set(data.roles.map(r => r.id));
+    for (const id of importRoles) if (!valid.has(id)) importRoles.delete(id);
+    root.replaceChildren();
+    const roles = data.roles.filter(r => (r.name + ' ' + r.id).toLowerCase().includes(query));
+    for (const r of roles) {
+      const label = el('label', undefined, 'check-label'), input = el('input');
+      input.type = 'checkbox'; input.checked = importRoles.has(r.id);
+      input.onchange = () => {
+        if (input.checked) importRoles.add(r.id); else importRoles.delete(r.id);
+        $('import-selection').textContent = 'Выбрано ролей ' + importRoles.size;
+      };
+      label.append(input, document.createTextNode(r.name)); root.append(label);
+    }
+    if (!roles.length) root.append(el('p', 'Роли не найдены.', 'hint'));
+    $('import-selection').textContent = 'Выбрано ролей ' + importRoles.size;
   }
   function renderList() {
     if (!data) return;
@@ -173,12 +193,21 @@
   };
   $('member-search').onclick = search;
   $('member-query').onkeydown = e => { if (e.key === 'Enter') search(); };
+  $('import-role-search').oninput = renderImportRoles;
   $('import-members').onclick = async () => {
-    const roles = [...$('import-roles').selectedOptions].map(o => o.value), form_id = $('import-form').value;
+    const roles = [...importRoles], form_id = $('import-form').value;
     if (!roles.length) return toast('Выбери роли для импорта.');
+    const button = $('import-members'), status = $('import-result');
+    button.disabled = true; status.textContent = 'Получаю участников Discord…';
     try {
       const result = await api('/api/roster/import', { roles, form_id });
+      status.textContent = 'Проверено ' + result.scanned + '. С выбранными ролями ' + result.matched +
+        '. Добавлено ' + result.count + ', уже в составе ' + result.already +
+        (result.restored ? ' (восстановлено из скрытых ' + result.restored + ')' : '') + '.';
+      if (!result.matched) status.textContent += ' Проверь роли и сервер, к которому подключён бот.';
+      else if (!result.count) status.textContent += ' Для обновления сообщения используй публикацию состава.';
       await load(); toast('Добавлено участников ' + result.count);
-    } catch (e) { toast(e.message); }
+    } catch (e) { status.textContent = e.message; toast(e.message); }
+    finally { button.disabled = false; }
   };
 })();

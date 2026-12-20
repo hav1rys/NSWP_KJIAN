@@ -82,6 +82,8 @@ textarea{resize:vertical;min-height:80px}
 .field-card .actions{margin-top:10px}
 .check-label{display:flex;align-items:center;gap:8px;margin:6px 12px 6px 0;font-weight:500}
 .check-label input{width:auto;margin:0;accent-color:var(--accent)}
+.import-roles{max-height:220px;overflow:auto;border:1px solid #343747;border-radius:9px;padding:8px 12px;background:#11121a}
+.import-roles .check-label{cursor:pointer;padding:4px 0}
 .danger{background:#38232d;color:#ffabb7;border:1px solid #633443;border-radius:9px;padding:8px 12px}
 .hint{font-size:13px;color:var(--muted);margin:10px 0 18px}
 hr{border:0;border-top:1px solid var(--border);margin:20px 0}

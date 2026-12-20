@@ -84,16 +84,21 @@ export async function importMembers(roleIds, formId) {
   if (!form) throw new Error('Форма не найдена.');
   const roles = await g.roles.fetch();
   if (roleIds.some(id => !roles.has(id) || id === g.id)) throw new Error('Роль не найдена на сервере.');
-  const existing = new Set(all('SELECT user FROM clan_roster WHERE guild=?', g.id).map(r => r.user));
-  for (const r of all('SELECT user FROM members WHERE guild=?', g.id)) existing.add(r.user);
+  const existing = new Set(listRoster().map(r => r.id));
+  const hidden = new Set(all("SELECT user FROM clan_roster WHERE guild=? AND form_id='__hidden__'", g.id).map(r => r.user));
   const statements = [];
+  let scanned = 0, matched = 0, already = 0, restored = 0;
   let after;
   for (let page = 0; page < 50; page++) {
     let members;
     try { members = await g.members.list({ limit: 1000, ...(after ? { after } : {}) }); }
-    catch { throw new Error('Для массового импорта включи Server Members Intent в Discord Developer Portal. Поиск по имени или ID доступен отдельно.'); }
+    catch (error) { throw new Error('Не удалось получить участников Discord. Проверь Server Members Intent и журнал бота. ' + (error.message || '')); }
     for (const m of members.values()) {
-      if (m.user.bot || existing.has(m.id) || !roleIds.some(id => m.roles.cache.has(id))) continue;
+      scanned++;
+      if (m.user.bot || !roleIds.some(id => m.roles.cache.has(id))) continue;
+      matched++;
+      if (existing.has(m.id)) { already++; continue; }
+      if (hidden.has(m.id)) restored++;
       const parts = (m.nickname || m.user.username).split(' | ');
       const values = { name: parts.length > 1 ? parts.slice(1).join(' | ') : m.displayName,
         nick: parts.length > 1 ? parts[0] : '' };
@@ -101,7 +106,11 @@ export async function importMembers(roleIds, formId) {
         JSON.stringify((form.approved_roles || []).filter(r => m.roles.cache.has(r))), Date.now()]);
       existing.add(m.id);
     }
-    if (members.size < 1000) { batch(statements); rosterChanged(); return { count: statements.length }; }
+    if (members.size < 1000) {
+      if (statements.length) batch(statements);
+      rosterChanged();
+      return { count: statements.length, scanned, matched, already, restored };
+    }
     after = [...members.keys()].reduce((a, b) => BigInt(a) > BigInt(b) ? a : b);
   }
   throw new Error('Сервер превышает предел импорта 50 000 участников.');

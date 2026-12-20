@@ -151,8 +151,11 @@
       <h2>Импорт по ролям</h2>
       <p class="hint">Добавляет в список участников с любой выбранной ролью. Роли и ники в Discord при импорте сохраняются.</p>
       <label>Форма клана или софтера<select id="import-form"></select></label>
-      <label>Роли Discord<select id="import-roles" multiple size="6"></select></label>
+      <label>Поиск роли Discord<input id="import-role-search" placeholder="Например, Лидер"></label>
+      <div id="import-roles" class="import-roles" aria-label="Роли Discord"></div>
+      <p class="hint" id="import-selection">Выбрано ролей 0</p>
       <button class="secondary" id="import-members">Импортировать</button>
+      <p class="hint" id="import-result" role="status"></p>
       <p class="hint">Для массового импорта включи Server Members Intent в Discord Developer Portal.</p>
     </div>
   </section>
