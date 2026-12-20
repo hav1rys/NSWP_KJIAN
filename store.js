@@ -77,6 +77,9 @@ db.exec(`
     profile TEXT NOT NULL, managed_roles TEXT NOT NULL, updated_at INTEGER NOT NULL,
     PRIMARY KEY (guild,user)
   );
+  CREATE TABLE IF NOT EXISTS roster_resets (
+    guild TEXT PRIMARY KEY, snapshot TEXT NOT NULL, created_at INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS roster_publications (
     channel INTEGER NOT NULL, position INTEGER NOT NULL, message INTEGER NOT NULL,
     PRIMARY KEY (channel,position)

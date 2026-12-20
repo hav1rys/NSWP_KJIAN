@@ -9,6 +9,7 @@ import { createPersonalVoice, voiceControl, voiceControlSubmit, voiceControlSele
   forgetVoicePanel, upgradeVoiceChannel, VoiceControlError } from './voice-controls.js';
 import { canReview, canManageClan, submissionError, fieldError } from './checks.js';
 import { saveMember, rosterChanged, listRoster, excludeMember } from './roster.js';
+import { clanManagedRoles, admissionRoles } from './roster-groups.js';
 
 let client = null;
 let generation = 0;
@@ -118,7 +119,7 @@ async function review(i, status, cfg) {
       const previous = one('SELECT message FROM members WHERE guild=? AND user=?', i.guildId, row.user);
       const details = one('SELECT * FROM form_details WHERE application=?', row.id);
       const form = cfg.forms.find(f => f.id === (details?.form_id || row.kind));
-      const roles = form?.approved_roles || [];
+      const roles = admissionRoles(cfg, form);
       const template = form?.nickname_template || '';
       if (roles.length || template) {
         const member = await i.guild.members.fetch(row.user);
@@ -191,13 +192,12 @@ async function addFromRoster(guild, userId, type, name, nick, uid, cfg) {
   if (listRoster().some(r => r.id === userId)) throw new Error('Этот человек уже в составе.');
   const member = await guild.members.fetch({ user: userId, force: true });
   if (member.user.bot) throw new Error('Нельзя добавить бота.');
-  const managed = [...cfg.forms.flatMap(f => f.approved_roles || []),
-    ...(cfg.roster_layout?.leader_roles || []), ...(cfg.roster_layout?.officer_roles || [])];
+  const managed = [...cfg.forms.flatMap(f => f.approved_roles || []), ...clanManagedRoles(cfg)];
   if (managed.some(id => member.roles.cache.has(id))) {
     throw new Error('У человека уже есть роль клана. Используй панель.');
   }
   await saveMember(userId, form.id, { name, nick, uid, __rank: type },
-    form.approved_roles || [], true, true);
+    admissionRoles(cfg, form), true, true);
 }
 async function rosterButton(i) {
   if (!canManageClan(i)) return i.reply({ content: 'Нужна роль лидера или офицера.', ephemeral: true });

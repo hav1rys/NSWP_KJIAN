@@ -2,7 +2,7 @@ import { EmbedBuilder, ChannelType, escapeMarkdown, ActionRowBuilder, ButtonBuil
 import { config, saveConfig, one, all, run } from './store.js';
 import { targetGuild } from './bot.js';
 import { listRoster } from './roster.js';
-import { softwareRoleIds, rosterGroups } from './roster-groups.js';
+import { softwareRoleIds, rosterGroups, rosterGroupOrder } from './roster-groups.js';
 
 export function layout() {
   const c = config();
@@ -10,7 +10,8 @@ export function layout() {
     channel: c.members_channel, title: 'Состав клана:', color: '#7861e9',
     leader_title: 'Лидер', officer_title: 'Офицеры', member_title: 'Участники',
     software_title: 'Софтеры', responsibility_title: 'Ответственные лица',
-    leader_roles: [], officer_roles: [],
+    fighter_title: 'Бойцы', recruit_title: 'Новобранцы',
+    leader_roles: [], officer_roles: [], fighter_roles: [], recruit_roles: [], clan_roles: [],
     responsibilities: [], ...c.roster_layout, software_roles: softwareRoleIds(c)
   };
 }
@@ -36,7 +37,7 @@ function sectionEmbeds(title, rows, withUid, colorValue) {
   return result;
 }
 export async function renderLayout() {
-  const g = guild(), l = layout(), roster = listRoster(), groups = [[], [], [], []];
+  const g = guild(), l = layout(), roster = listRoster(), groups = new Map(rosterGroupOrder.map(key => [key, []]));
   for (let offset = 0; offset < roster.length; offset += 5) {
     const members = await Promise.all(roster.slice(offset, offset + 5).map(r =>
       g.members.fetch({ user: r.id, force: true }).then(member => ({ r, member })).catch(error => {
@@ -48,14 +49,13 @@ export async function renderLayout() {
       const { r, member } = item;
       const entry = { id: r.id, uid: r.values.uid || '' };
       for (const group of rosterGroups(r, new Set(member.roles.cache.keys()), l)) {
-        groups[['leader', 'officer', 'member', 'software'].indexOf(group)].push(entry);
+        groups.get(group).push(entry);
       }
     }
   }
   const c = color(l), embeds = [{ title: l.title, color: c }];
-  const titles = [l.leader_title, l.officer_title, l.member_title, l.software_title];
-  groups.forEach((rows, i) => {
-    if (rows.length) embeds.push(...sectionEmbeds(titles[i], rows, i !== 3, c));
+  groups.forEach((rows, group) => {
+    if (rows.length) embeds.push(...sectionEmbeds(l[group + '_title'], rows, group !== 'software', c));
   });
   for (let i = 0; i < l.responsibilities.length; i += 6) {
     const part = l.responsibilities.slice(i, i + 6);

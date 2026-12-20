@@ -23,6 +23,8 @@
     options($('import-form'), data.forms.map(f => [f.id, f.label]), [previous || data.forms[0]?.id]);
     renderImportRoles();
     renderList();
+    $('clear-roster').disabled = !data.members.length;
+    $('restore-roster').hidden = !data.has_roster_backup;
   }
   function renderImportRoles() {
     if (!data) return;
@@ -52,6 +54,7 @@
     root.append(el('p', 'Найдено уникальных участников ' + rows.length, 'hint'));
     for (const [group, title] of [
       ['leader', data.layout.leader_title], ['officer', data.layout.officer_title],
+      ['fighter', data.layout.fighter_title], ['recruit', data.layout.recruit_title],
       ['member', data.layout.member_title], ['software', data.layout.software_title],
       ['missing', 'Нет на сервере']
     ]) {
@@ -84,17 +87,15 @@
           nick: parts.length > 1 ? parts[0] : '',
           ...profile.stored?.values } };
       if (!data.forms.some(f => f.id === editing.formId)) editing.formId = data.forms[0]?.id;
-      editing.rank = profile.stored?.values?.__rank || (profile.stored
-        ? (data.layout.leader_roles.some(id => profile.roles.includes(id)) ? 'leader'
-          : data.layout.officer_roles.some(id => profile.roles.includes(id)) ? 'officer'
-          : data.layout.software_roles.some(id => profile.roles.includes(id)) ||
-            profile.stored.form_id === 'software' ? 'software' : 'member') : addMode);
+      editing.rank = profile.stored
+        ? ['leader', 'officer', 'software', 'fighter', 'recruit'].find(rank =>
+          rankRoles(rank).some(id => profile.roles.includes(id))) || 'member'
+        : addMode;
       if (!profile.stored && addMode === 'software') editing.formId = data.forms.find(f => f.id === 'software')?.id || editing.formId;
       editing.values.__rank = editing.rank;
       editing.roles = data.roles.filter(r => profile.roles.includes(r.id) &&
-        (data.forms.some(f => f.approved_roles.includes(r.id)) ||
-          [...data.layout.leader_roles, ...data.layout.officer_roles].includes(r.id))).map(r => r.id);
-      if (!profile.stored) editing.roles = [...(data.forms.find(f => f.id === editing.formId)?.approved_roles || [])];
+        (data.forms.some(f => f.approved_roles.includes(r.id)) || managedRoles().includes(r.id))).map(r => r.id);
+      if (!profile.stored) editing.roles = rolesForRank(editing.formId, editing.rank);
       renderEditor();
       $('member-editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) { toast(e.message); }
@@ -103,12 +104,13 @@
     const root = $('member-editor'); root.hidden = false; root.replaceChildren();
     root.append(el('h2', 'Настройка · ' + editing.name), el('p', editing.username + ' · ' + editing.id, 'hint'));
     const rankLabel = el('label', 'Место в составе'), rank = el('select');
-    options(rank, [['leader','Лидер'], ['officer','Офицер'], ['member','Участник'], ['software','Софтёр']], [editing.rank]);
+    options(rank, [['leader','Лидер'], ['officer','Офицер'], ['fighter','Боец'], ['recruit','Новобранец'],
+      ['member','Участник'], ['software','Софтёр']], [editing.rank]);
     rank.onchange = () => {
       editing.rank = rank.value; editing.values.__rank = rank.value;
       const f = data.forms.find(x => x.id === (rank.value === 'software' ? 'software' : 'player'));
       if (f) editing.formId = f.id;
-      editing.roles = [...(f?.approved_roles || []), ...rankRoles(rank.value)];
+      editing.roles = rolesForRank(editing.formId, rank.value);
       renderEditor();
     };
     rankLabel.append(rank); root.append(rankLabel);
@@ -116,7 +118,7 @@
     options(form, data.forms.map(f => [f.id, f.label]), [editing.formId]);
     form.onchange = () => {
       editing.formId = form.value;
-      editing.roles = [...(data.forms.find(f => f.id === form.value)?.approved_roles || []), ...rankRoles(editing.rank)];
+      editing.roles = rolesForRank(form.value, editing.rank);
       renderEditor();
     };
     formLabel.append(form); root.append(formLabel);
@@ -132,7 +134,7 @@
     }
     const roleLabel = el('label', 'Роли клана'), roleSelect = el('select');
     roleSelect.multiple = true; roleSelect.size = 5;
-    const allowed = new Set([...data.forms.flatMap(f => f.approved_roles), ...rankRoles('leader'), ...rankRoles('officer')]);
+    const allowed = new Set([...data.forms.flatMap(f => f.approved_roles), ...managedRoles()]);
     options(roleSelect, data.roles.filter(r => allowed.has(r.id)).map(r => [r.id, r.name]), editing.roles);
     roleSelect.onchange = () => { editing.roles = [...roleSelect.selectedOptions].map(o => o.value); };
     roleLabel.append(roleSelect); root.append(roleLabel);
@@ -163,7 +165,17 @@
     root.append(actions);
   }
   function rankRoles(rank) {
-    return rank === 'leader' ? data.layout.leader_roles : rank === 'officer' ? data.layout.officer_roles : [];
+    return data.layout[rank + '_roles'] || [];
+  }
+  function managedRoles() {
+    return ['leader', 'officer', 'fighter', 'recruit', 'software', 'clan'].flatMap(rankRoles);
+  }
+  function rolesForRank(formId, rank) {
+    const ranks = new Set(['leader', 'officer', 'fighter', 'recruit', 'software'].flatMap(rankRoles));
+    const base = (data.forms.find(f => f.id === formId)?.approved_roles || []).filter(id => !ranks.has(id));
+    const overlap = ['leader', 'officer'].includes(rank) && editing?.roles?.some(id => rankRoles('software').includes(id))
+      ? rankRoles('software').filter(id => editing.roles.includes(id)) : [];
+    return [...new Set([...base, ...rankRoles('clan'), ...rankRoles(rank), ...overlap])];
   }
   async function search() {
     try {
@@ -187,6 +199,23 @@
   $('roster-filter').oninput = () => { limit = 100; renderList(); };
   $('refresh-roster').onclick = async () => {
     try { await load(); toast('Роли и группы обновлены.'); } catch (e) { toast(e.message); }
+  };
+  $('clear-roster').onclick = async () => {
+    if (!confirm('Удалить всех из списка состава? Роли и ники в Discord сохранятся. Опубликованный состав обновится.')) return;
+    $('clear-roster').disabled = true;
+    try {
+      const result = await api('/api/roster/clear', {});
+      await load(); toast('Удалено из списка ' + result.count);
+    } catch (e) { toast(e.message); $('clear-roster').disabled = false; }
+  };
+  $('restore-roster').onclick = async () => {
+    if (!confirm('Восстановить последний очищенный список? Новые записи сохранятся.')) return;
+    $('restore-roster').disabled = true;
+    try {
+      const result = await api('/api/roster/restore', {});
+      await load(); toast('Восстановлено ' + result.count);
+    } catch (e) { toast(e.message); }
+    finally { $('restore-roster').disabled = false; }
   };
   function startAdd(mode) {
     addMode = mode;

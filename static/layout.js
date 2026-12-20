@@ -56,6 +56,10 @@
     fill($('leader-roles'), resources.roles.map(r => [r.id, r.name]), state.leader_roles);
     fill($('officer-roles'), resources.roles.map(r => [r.id, r.name]), state.officer_roles);
     fill($('software-roles'), resources.roles.map(r => [r.id, r.name]), state.software_roles);
+    for (const [id, key] of [['fighter-roles','fighter_roles'], ['recruit-roles','recruit_roles'], ['clan-roles','clan_roles']]) {
+      fill($(id), resources.roles.map(r => [r.id, r.name]), state[key]);
+      $(id).onchange = e => { state[key] = [...e.target.selectedOptions].map(o => o.value); };
+    }
     $('layout-channel').onchange = e => { state.channel = e.target.value; };
     $('leader-roles').onchange = e => { state.leader_roles = [...e.target.selectedOptions].map(o => o.value); };
     $('officer-roles').onchange = e => { state.officer_roles = [...e.target.selectedOptions].map(o => o.value); };
@@ -63,6 +67,7 @@
     for (const [id, key] of Object.entries({
       'layout-title':'title', 'layout-color':'color', 'leader-title':'leader_title',
       'officer-title':'officer_title', 'member-title':'member_title', 'software-title':'software_title',
+      'fighter-title':'fighter_title', 'recruit-title':'recruit_title',
       'responsibility-title':'responsibility_title'
     })) {
       $(id).value = state[key]; $(id).oninput = () => { state[key] = $(id).value; };
@@ -70,6 +75,24 @@
     responsibilities();
   }
   async function save() { await api('/api/roster/layout', state); }
+  $('suggest-rank-roles').onclick = () => {
+    if (!state || !resources) return;
+    const normalize = name => name.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+    const names = { leader: 'лидер', officer: 'офицер', fighter: 'боец',
+      recruit: 'новобранец', clan: 'соклановец', software: 'читер' };
+    let found = 0;
+    for (const [key, name] of Object.entries(names)) {
+      const exact = resources.roles.filter(r => normalize(r.name) === name);
+      const matches = key === 'software' && resources.roles.some(r => r.id === '1583109520174088313')
+        ? resources.roles.filter(r => r.id === '1583109520174088313')
+        : exact.length ? exact : key === 'software' ? resources.roles.filter(r => normalize(r.name).startsWith(name)) : [];
+      if (matches.length !== 1) continue;
+      state[key + '_roles'] = [matches[0].id];
+      fill($(key + '-roles'), resources.roles.map(r => [r.id, r.name]), state[key + '_roles']);
+      found++;
+    }
+    toast('Подставлено групп ' + found + '. Проверь роли и сохрани оформление.');
+  };
   function preview(embeds) {
     const root = $('layout-preview'); root.replaceChildren();
     for (const embed of embeds) {

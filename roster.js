@@ -1,6 +1,6 @@
 import { config, one, all, run, batch } from './store.js';
 import { targetGuild } from './bot.js';
-import { rosterGroups } from './roster-groups.js';
+import { rosterGroups, clanManagedRoles } from './roster-groups.js';
 
 const guild = () => targetGuild(config().guild_id);
 const insert = 'INSERT OR REPLACE INTO clan_roster (guild,user,form_id,profile,managed_roles,updated_at) VALUES (?,?,?,?,?,?)';
@@ -66,12 +66,11 @@ export async function memberProfile(id) {
 export async function saveMember(id, formId, values, roles, syncRoles, applyNickname) {
   const g = guild(), cfg = config(), form = cfg.forms.find(f => f.id === formId);
   if (!form) throw new Error('Форма не найдена.');
-  if (values.__rank && !['leader', 'officer', 'member', 'software'].includes(values.__rank)) throw new Error('Некорректное место в составе.');
+  if (values.__rank && !['leader', 'officer', 'fighter', 'recruit', 'member', 'software'].includes(values.__rank)) throw new Error('Некорректное место в составе.');
   const member = await g.members.fetch({ user: id, force: true });
   if (member.user.bot) throw new Error('Нельзя добавить бота.');
   const old = one('SELECT * FROM clan_roster WHERE guild=? AND user=?', g.id, id);
-  const managed = new Set([...cfg.forms.flatMap(f => f.approved_roles || []),
-    ...(cfg.roster_layout?.leader_roles || []), ...(cfg.roster_layout?.officer_roles || [])]);
+  const managed = new Set([...cfg.forms.flatMap(f => f.approved_roles || []), ...clanManagedRoles(cfg)]);
   if (old) for (const r of JSON.parse(old.managed_roles)) managed.add(r);
   if (syncRoles) {
     if (roles.some(r => !managed.has(r))) throw new Error('Выбери роли, настроенные для форм клана.');
@@ -141,11 +140,40 @@ export function removeRoster(id) {
   run(insert, guild().id, id, '__hidden__', '{}', '[]', Date.now());
   rosterChanged();
 }
+export function hasRosterBackup() {
+  return Boolean(one('SELECT guild FROM roster_resets WHERE guild=?', guild().id));
+}
+export function clearRoster() {
+  const guildId = guild().id, entries = listRoster();
+  if (!entries.length) return { count: 0 };
+  const statements = [[
+    'INSERT OR REPLACE INTO roster_resets (guild,snapshot,created_at) VALUES (?,?,?)',
+    guildId, JSON.stringify(entries), Date.now()
+  ]];
+  for (const entry of entries) statements.push([insert, guildId, entry.id, '__hidden__', '{}', '[]', Date.now()]);
+  batch(statements);
+  rosterChanged();
+  return { count: entries.length };
+}
+export function restoreRoster() {
+  const guildId = guild().id;
+  const backup = one('SELECT snapshot FROM roster_resets WHERE guild=?', guildId);
+  if (!backup) throw new Error('Резервная копия списка не найдена.');
+  const entries = JSON.parse(backup.snapshot);
+  const hidden = new Set(all("SELECT user FROM clan_roster WHERE guild=? AND form_id='__hidden__'", guildId).map(r => r.user));
+  const statements = entries.filter(r => hidden.has(r.id)).map(r => [
+    insert, guildId, r.id, r.form_id, JSON.stringify(r.values), JSON.stringify(r.managed_roles || []), Date.now()
+  ]);
+  const count = statements.length;
+  statements.push(['DELETE FROM roster_resets WHERE guild=?', guildId]);
+  batch(statements);
+  rosterChanged();
+  return { count };
+}
 export async function excludeMember(id) {
   const g = guild(), cfg = config(), member = await g.members.fetch({ user: id, force: true });
   const old = one('SELECT managed_roles FROM clan_roster WHERE guild=? AND user=?', g.id, id);
-  const managed = new Set([...cfg.forms.flatMap(f => f.approved_roles || []),
-    ...(cfg.roster_layout?.leader_roles || []), ...(cfg.roster_layout?.officer_roles || []),
+  const managed = new Set([...cfg.forms.flatMap(f => f.approved_roles || []), ...clanManagedRoles(cfg),
     ...(old ? JSON.parse(old.managed_roles) : [])]);
   const remove = [...managed].filter(r => member.roles.cache.has(r));
   for (const id of remove) {

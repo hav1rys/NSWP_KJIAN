@@ -103,12 +103,20 @@
       <label>Канал публикации<select id="layout-channel"></select></label>
       <label>Заголовок эмбеда<input id="layout-title" maxlength="100"></label>
       <label>Цвет эмбеда<input id="layout-color" type="color"></label>
+      <button class="secondary" id="suggest-rank-roles">Подставить роли по названиям</button>
+      <p class="hint">Проверь выбранные роли перед сохранением. Роли лидера и офицера также дают право проверять заявки.</p>
       <label>Роли лидера<select id="leader-roles" multiple size="4"></select></label>
       <label>Роли офицеров<select id="officer-roles" multiple size="5"></select></label>
       <label>Роли софтеров<select id="software-roles" multiple size="5"></select></label>
+      <label>Роли бойцов<select id="fighter-roles" multiple size="5"></select></label>
+      <label>Роли новобранцев<select id="recruit-roles" multiple size="5"></select></label>
+      <label>Общая роль клана<select id="clan-roles" multiple size="5"></select></label>
+      <p class="hint">Общая роль выдаётся при принятии заявки и добавлении в клан. Она не определяет ранг. Роли друга, союзника, бота и администратора сюда не выбирай.</p>
       <p class="hint">Софтеры отображаются отдельной группой. Лидер или офицер с такой ролью остаётся в своей группе и также отображается среди софтеров.</p>
       <label>Заголовок лидера<input id="leader-title" maxlength="100"></label>
       <label>Заголовок офицеров<input id="officer-title" maxlength="100"></label>
+      <label>Заголовок бойцов<input id="fighter-title" maxlength="100"></label>
+      <label>Заголовок новобранцев<input id="recruit-title" maxlength="100"></label>
       <label>Заголовок остальных участников<input id="member-title" maxlength="100"></label>
       <label>Заголовок софтеров<input id="software-title" maxlength="100"></label>
       <hr>
@@ -129,6 +137,11 @@
       <label>Поиск в списке<input id="roster-filter" placeholder="Имя, ник, ID или роль"></label>
       <button class="secondary" id="refresh-roster">Обновить роли</button>
       <div id="roster-list"></div>
+      <div class="actions">
+        <button class="danger" id="clear-roster">Удалить всех из списка</button>
+        <button class="secondary" id="restore-roster" hidden>Восстановить список</button>
+      </div>
+      <p class="hint">Очистка убирает записи состава. Роли, ники и участники сервера Discord сохраняются. Опубликованный состав обновится автоматически.</p>
     </div>
     <div class="box">
       <h2>Добавить из Discord</h2>
