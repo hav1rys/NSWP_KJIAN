@@ -11,7 +11,7 @@ export const defaultForms = [
   ] }
 ];
 export function features(base) {
-  return {
+  const result = {
     forms: defaultForms,
     panel_title: 'Заявки в клан',
     panel_description: 'Выбери нужную форму заявки.',
@@ -21,4 +21,11 @@ export function features(base) {
     voice_hubs: base.voice_lobby ? [{ id: base.voice_lobby, template: '🔊 {user}', limit: 0, controls: true }] : [],
     ...base
   };
+  result.forms = result.forms.map(f => ({
+    ...f,
+    approved_roles: f.approved_roles ?? (base.approved_role ? [base.approved_role] : []),
+    nickname_template: f.nickname_template ?? (f.id === 'software' ? '{name}' :
+      f.id === 'player' ? '{nick} | {name}' : '')
+  }));
+  return result;
 }

@@ -3,7 +3,7 @@ const form = document.querySelector("#config-form");
 const $ = selector => document.querySelector(selector);
 let currentPage = "overview";
 let toastTimer;
-const titles = {overview: "Обзор", config: "Настройки", logs: "Журнал", forms: "Формы заявок", voices: "Голосовые каналы"};
+const titles = {overview: "Обзор", config: "Настройки", logs: "Журнал", forms: "Заявки в клан", voices: "Голосовые каналы"};
 
 function toast(message) {
   const el = $("#toast");

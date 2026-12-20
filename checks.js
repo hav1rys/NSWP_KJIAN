@@ -1,4 +1,3 @@
-import { PermissionFlagsBits } from 'discord.js';
 import { config, one } from './store.js';
 
 export function checksConfig() {
@@ -11,13 +10,28 @@ export function checksConfig() {
 }
 export function canReview(i) {
   const c = checksConfig(), legacy = config().reviewer_role;
-  return (c.allow_manage_guild && i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) ||
-    c.reviewer_users.includes(i.user.id) ||
-    [...c.review_roles, legacy].filter(Boolean).some(id => i.member?.roles?.cache?.has(id));
+  return [...c.review_roles, legacy].filter(Boolean).some(id => i.member?.roles?.cache?.has(id));
 }
-export function canConfigure(userId, roles) {
-  const c = checksConfig();
-  return c.configurator_users.includes(userId) || c.configurator_roles.some(id => roles.includes(id));
+export function normalizeRule(r = {}) {
+  const rule = {};
+  for (const key of ['min', 'max']) {
+    if (r[key] !== undefined && r[key] !== '') {
+      if (typeof r[key] !== 'number' || !Number.isFinite(r[key]) || r[key] < 0 || r[key] > 1e9) {
+        throw new Error('Некорректная граница числа.');
+      }
+      rule[key] = r[key];
+    }
+  }
+  if (rule.min !== undefined && rule.max !== undefined && rule.min > rule.max) throw new Error('Минимум больше максимума.');
+  if (r.domains?.length) {
+    if (!Array.isArray(r.domains) || r.domains.length > 20 || r.domains.some(x =>
+      typeof x !== 'string' || !/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$/i.test(x) || x.length > 253)) {
+      throw new Error('Укажи домены без https:// и пути.');
+    }
+    if (rule.min !== undefined || rule.max !== undefined) throw new Error('Выбери числа или домены.');
+    rule.domains = r.domains.map(x => x.toLowerCase());
+  }
+  return rule;
 }
 export function submissionError(guild, user) {
   const c = checksConfig();

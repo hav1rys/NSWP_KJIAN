@@ -22,9 +22,8 @@
   <div class="nav-caption">РАБОЧЕЕ ПРОСТРАНСТВО</div>
   <nav>
     <button class="nav active" data-page="overview"><svg><use href="#grid"/></svg>Обзор</button>
-    <button class="nav" data-page="forms"><svg><use href="#file"/></svg>Формы заявок</button>
+    <button class="nav" data-page="forms"><svg><use href="#file"/></svg>Заявки в клан</button>
     <button class="nav" data-page="voices"><svg><use href="#voice"/></svg>Голосовые каналы</button>
-    <a class="nav" href="/checks"><svg><use href="#settings"/></svg>Проверки и доступ</a>
     <button class="nav" data-page="config"><svg><use href="#settings"/></svg>Настройки</button>
     <button class="nav" data-page="logs"><svg><use href="#terminal"/></svg>Журнал</button>
   </nav>
@@ -54,7 +53,7 @@
     <div class="note"><strong>Настройка панели</strong><p>Открой «Формы заявок» или «Голосовые каналы». После сохранения форм нажми «Опубликовать в Discord».</p></div>
   </section>
   <section id="forms" class="page" hidden>
-    <div class="eyebrow">APPLICATIONS</div><h1>Формы заявок</h1>
+    <div class="eyebrow">APPLICATIONS</div><h1>Заявки в клан</h1>
     <p class="subtitle">Редактируй вопросы, каналы и роли. Изменения форм применяются к новым открытиям.</p>
     <div class="box"><h2>Панель в Discord</h2>
       <label>Заголовок<input id="panel-title" maxlength="256"></label>
@@ -62,8 +61,15 @@
       <label>Канал с кнопками подачи<input id="application-channel" list="text-channels"></label>
       <label>Канал рассмотрения заявок<input id="review-channel" list="text-channels"></label>
       <label>Канал участников<input id="members-channel" list="text-channels"></label>
-      <label>Роль проверяющего<input id="reviewer-role" list="guild-roles" placeholder="Необязательно, ID роли"></label>
-      <label>Роль после одобрения<input id="approved-role" list="guild-roles" placeholder="Необязательно, ID роли"></label>
+    </div>
+    <div class="box"><h2>Проверяющие</h2>
+      <p class="hint">Выбери роли Discord. Участники с любой из выбранных ролей смогут одобрять и отклонять заявки.</p>
+      <div id="review-role-picker"></div>
+      <button class="secondary" id="refresh-roles">Обновить роли Discord</button>
+    </div>
+    <div class="box"><h2>Правила заявок</h2>
+      <label class="check-label"><input id="block-pending" type="checkbox"> Запретить повторную заявку во время рассмотрения</label>
+      <label>Ожидание после отказа, часов<input id="cooldown" type="number" min="0" max="8760"></label>
     </div>
     <div class="box"><h2>Предпросмотр публикации</h2><div id="panel-preview" class="discord-preview"></div></div>
     <div class="section-title"><h2>Редактор форм</h2><button class="secondary" id="add-form">+ Форма</button></div>

@@ -92,4 +92,10 @@ hr{border:0;border-top:1px solid var(--border);margin:20px 0}
 .checks-body{display:block}
 .checks-main{max-width:850px;margin:auto}
 .checks-main .box{margin-top:20px}
+.role-picker{margin:8px 0 14px}
+.role-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.role-chip{border:1px solid #55457e;background:#302648;color:#d4c7ff;border-radius:20px;padding:4px 10px;font-size:12px}
+.role-picker details{background:#12131c;border:1px solid var(--border);border-radius:9px;padding:10px 12px}
+.role-picker summary{cursor:pointer;color:#c7b8ff}
+.role-options{max-height:220px;overflow:auto;padding:6px 0}
 @media(max-width:600px){nav{flex-wrap:wrap}.nav{flex:1 1 30%}}

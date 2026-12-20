@@ -37,12 +37,16 @@
     state = await api('/api/features'); normalize(); loaded = true;
     for (const [id, key] of Object.entries({
       'panel-title':'panel_title', 'panel-description':'panel_description',
-      'application-channel':'application_channel', 'review-channel':'review_channel', 'members-channel':'members_channel',
-      'reviewer-role':'reviewer_role', 'approved-role':'approved_role'
+      'application-channel':'application_channel', 'review-channel':'review_channel', 'members-channel':'members_channel'
     })) {
       $(id).value = state[key] || '';
       $(id).oninput = () => { state[key] = $(id).value.trim(); dirty = true; preview(); };
     }
+    $('block-pending').checked = state.block_pending;
+    $('block-pending').onchange = () => { state.block_pending = $('block-pending').checked; };
+    $('cooldown').value = state.rejection_cooldown_hours;
+    $('cooldown').oninput = () => { state.rejection_cooldown_hours = Number($('cooldown').value); };
+    rolePicker($('review-role-picker'), state.review_roles);
     renderForms(); renderHubs(); preview();
     refreshResources();
   }
@@ -69,7 +73,36 @@
       resourceData.roles.forEach(r => {
         const option = el('option'); option.value = r.id; option.label = r.name; $('guild-roles').append(option);
       });
+      document.querySelectorAll('.role-picker').forEach(p => p.refreshRoles());
     } catch { /* ID can still be entered manually while the bot is offline. */ }
+  }
+  function rolePicker(parent, selectedRoles) {
+    parent.replaceChildren();
+    const root = el('div', undefined, 'role-picker');
+    const chips = el('div', undefined, 'role-chips');
+    const details = el('details'), summary = el('summary', 'Выбрать роли');
+    const search = el('input'); search.placeholder = 'Поиск роли Discord';
+    const list = el('div', undefined, 'role-options');
+    details.append(summary, search, list); root.append(chips, details); parent.append(root);
+    function render() {
+      chips.replaceChildren(); list.replaceChildren();
+      const roles = resourceData?.roles || [];
+      for (const id of selectedRoles) {
+        const chip = button((roles.find(r => r.id === id)?.name || id) + ' ×', () => {
+          selectedRoles.splice(selectedRoles.indexOf(id), 1); render(); preview();
+        }, 'role-chip');
+        chips.append(chip);
+      }
+      if (!roles.length) list.append(el('p', 'Подключи бота к Discord и обнови роли.', 'hint'));
+      for (const role of roles.filter(r => r.name.toLowerCase().includes(search.value.toLowerCase()))) {
+        check(list, role.name, selectedRoles.includes(role.id), on => {
+          if (on && !selectedRoles.includes(role.id)) selectedRoles.push(role.id);
+          if (!on) selectedRoles.splice(selectedRoles.indexOf(role.id), 1);
+          render();
+        });
+      }
+    }
+    search.oninput = render; root.refreshRoles = render; render();
   }
   function renderForms() {
     const tabs = $('form-tabs'), editor = $('form-editor');
@@ -84,6 +117,12 @@
     if (!f) return;
     input(editor, 'Текст кнопки', f.label, 80, v => { f.label = v; });
     input(editor, 'Заголовок формы', f.title, 45, v => { f.title = v; });
+    const roleLabel = el('div', undefined, 'field-card');
+    roleLabel.append(el('strong', 'Роли после одобрения'));
+    f.approved_roles ||= [];
+    rolePicker(roleLabel, f.approved_roles); editor.append(roleLabel);
+    input(editor, 'Шаблон ника после одобрения', f.nickname_template || '', 100, v => { f.nickname_template = v; });
+    editor.append(el('p', 'Примеры: {name}, {nick} | {name}. Пустой шаблон оставляет ник без изменений.', 'hint'));
     const heading = el('div', undefined, 'section-title');
     heading.append(el('h3', 'Вопросы'), button('+ Вопрос', () => {
       if (f.fields.length >= 5) return toast('Максимум 5 вопросов.');
@@ -109,6 +148,19 @@
       validation.value = x.validation || 'text';
       validation.onchange = () => { x.validation = validation.value; };
       validationLabel.append(validation); card.append(validationLabel);
+      x.rule ||= {};
+      const rule = x.rule;
+      const min = input(card, 'Минимальное число', rule.min ?? '', null, v => {
+        if (v === '') delete rule.min; else rule.min = Number(v);
+      }, 'number');
+      min.min = 0;
+      const maxRule = input(card, 'Максимальное число', rule.max ?? '', null, v => {
+        if (v === '') delete rule.max; else rule.max = Number(v);
+      }, 'number');
+      maxRule.min = 0;
+      input(card, 'Разрешённые домены через запятую', (rule.domains || []).join(', '), 1000, v => {
+        rule.domains = v.split(',').map(d => d.trim().toLowerCase()).filter(Boolean);
+      });
       const actions = el('div', undefined, 'actions');
       if (index > 0) actions.append(button('↑', () => {
         [f.fields[index - 1], f.fields[index]] = [f.fields[index], f.fields[index - 1]]; renderForms();
@@ -186,9 +238,13 @@
   $('add-form').onclick = () => {
     if (!state) return;
     if (state.forms.length >= 5) return toast('Максимум 5 форм.');
-    state.forms.push({ id: uid(), label: 'Новая форма', title: 'Новая форма',
+    state.forms.push({ id: uid(), label: 'Новая форма', title: 'Новая форма', approved_roles: [], nickname_template: '',
       fields: [{ id: 'name', label: 'Имя', required: true, max_length: 80 }] });
     selected = state.forms.length - 1; renderForms();
+  };
+  $('refresh-roles').onclick = async () => {
+    await refreshResources();
+    toast(resourceData ? 'Роли Discord обновлены.' : 'Бот недоступен. Проверь подключение.');
   };
   $('save-features').onclick = $('save-voices').onclick = async () => {
     try { if (state) await save(); } catch (error) { toast(error.message); }

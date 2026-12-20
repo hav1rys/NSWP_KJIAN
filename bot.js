@@ -114,9 +114,22 @@ async function review(i, status, cfg) {
       const channel = await i.guild.channels.fetch(cfg.members_channel);
       if (!channel || channel.type !== ChannelType.GuildText) throw new Error('Канал участников недоступен');
       const previous = one('SELECT message FROM members WHERE guild=? AND user=?', i.guildId, row.user);
-      if (cfg.approved_role) {
+      const details = one('SELECT * FROM form_details WHERE application=?', row.id);
+      const form = cfg.forms.find(f => f.id === (details?.form_id || row.kind));
+      const roles = form?.approved_roles || [];
+      const template = form?.nickname_template || '';
+      if (roles.length || template) {
         const member = await i.guild.members.fetch(row.user);
-        await member.roles.add(cfg.approved_role, 'Заявка одобрена');
+        if (roles.length) await member.roles.add(roles, 'Заявка одобрена');
+        if (template) {
+          const values = { name: row.name || '', nick: row.nick || '' };
+          if (details) JSON.parse(details.answers).forEach((a, index) => {
+            values[a.id] = a.value; values['field' + (index + 1)] = a.value;
+          });
+          const nickname = template.replace(/\{([a-zA-Z0-9_-]+)\}/g, (_, key) => values[key] || '')
+            .replace(/\s+/g, ' ').trim().slice(0, 32);
+          if (nickname) await member.setNickname(nickname, 'Заявка одобрена');
+        }
       }
       const content = `**${safe(row.name).slice(0, 100)}** · <@${row.user}>\nТип: ${row.kind === 'player' ? 'Игрок' : row.kind === 'software' ? 'Софтёр' : 'Участник'}`
         + (row.nick ? ` · Ник: ${safe(row.nick).slice(0, 100)}` : '');

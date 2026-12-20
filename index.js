@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { root, config, saveConfig, token, saveToken } from './store.js';
 import { startBot, stopBot, botStatus, getLog, log, resources, publishForms, createLobby } from './bot.js';
-import { checksConfig } from './checks.js';
-import { oauthReady, registerStaffAuth, authorizeChecks } from './staff-auth.js';
+import { checksConfig, normalizeRule } from './checks.js';
+
 
 const hosted = !!process.env.PORT || process.env.PANEL_HOSTED === '1';
 const port = Number(process.env.PORT || (hosted ? 3000 : 8765));
@@ -54,8 +54,7 @@ app.use('/static', express.static(resolve(root, 'static')));
 const attempts = new Map();
 const loginHtml = readFileSync(resolve(root, 'templates/login.html'), 'utf8')
   .replaceAll("{{ url_for('static', filename='panel.css') }}", '/static/panel.css')
-  .replaceAll("{{ url_for('login') }}", '/login')
-  .replace('<!-- DISCORD_LOGIN -->', oauthReady() ? '<a class="secondary discord-login" href="/auth/discord">Войти через Discord для настройки проверок</a>' : '');
+  .replaceAll("{{ url_for('login') }}", '/login');
 app.get('/login', (req, res) => {
   if (hosted) return res.type('html').send(loginHtml.replace(/{% if error %}[\s\S]*?{% endif %}/g, ''));
   if (!equal(req.query.key, accessKey)) return res.sendStatus(403);
@@ -73,71 +72,12 @@ app.post('/login', (req, res) => {
   attempts.delete(key);
   completeLogin(req, res);
 });
-registerStaffAuth(app);
+
 app.use((req, res, next) => {
   if (!req.session.auth) return req.path === '/' ? res.redirect('/login') : res.sendStatus(403);
-  if (req.session.access === 'checks' && !['/checks', '/api/checks', '/api/checks/rules', '/api/checks/logout'].includes(req.path)) {
-    return req.path === '/' ? res.redirect('/checks') : res.sendStatus(403);
-  }
+
   if (req.method !== 'GET' && !equal(req.get('X-CSRF-Token'), req.session.csrf)) return res.sendStatus(403);
   next();
-});
-app.get('/checks', authorizeChecks, (_req, res) => res.sendFile(resolve(root, 'templates/checks.html')));
-app.get('/api/checks', authorizeChecks, (req, res) => {
-  const c = checksConfig(), cfg = config();
-  const admin = req.session.access !== 'checks';
-  res.json({ admin, oauth: oauthReady(), csrf: req.session.csrf, rules: {
-    block_pending: c.block_pending, rejection_cooldown_hours: c.rejection_cooldown_hours, field_rules: c.field_rules
-  }, forms: cfg.forms.map(f => ({ id: f.id, label: f.label, fields: f.fields.map(x => ({ id: x.id, label: x.label })) })),
-    ...(admin ? { access: { review_roles: [...new Set([...c.review_roles, cfg.reviewer_role].filter(Boolean))],
-      reviewer_users: c.reviewer_users, configurator_roles: c.configurator_roles, configurator_users: c.configurator_users,
-      allow_manage_guild: c.allow_manage_guild } } : {}) });
-});
-const idList = value => Array.isArray(value) && value.length <= 50 &&
-  value.every(x => typeof x === 'string' && /^\d{17,20}$/.test(x) && BigInt(x) < 2n ** 64n);
-app.post('/api/checks/access', authorizeChecks, (req, res) => {
-  if (req.session.access === 'checks') return res.sendStatus(403);
-  const d = req.body || {};
-  const keys = ['review_roles', 'reviewer_users', 'configurator_roles', 'configurator_users'];
-  if (keys.some(k => !idList(d[k]))) return res.status(400).json({ error: 'Укажи корректные ID ролей и пользователей.' });
-  const access = Object.fromEntries(keys.map(k => [k, [...new Set(d[k])]]));
-  saveConfig({ ...config(), reviewer_role: '', checks: { ...checksConfig(), ...access, allow_manage_guild: d.allow_manage_guild === true } });
-  res.json({ ok: true });
-});
-app.post('/api/checks/rules', authorizeChecks, (req, res) => {
-  const d = req.body || {};
-  if (!Number.isInteger(d.rejection_cooldown_hours) || d.rejection_cooldown_hours < 0 ||
-      d.rejection_cooldown_hours > 8760 || !d.field_rules || typeof d.field_rules !== 'object' || Array.isArray(d.field_rules)) {
-    return res.status(400).json({ error: 'Проверь правила.' });
-  }
-  const validKeys = new Set(config().forms.flatMap(f => f.fields.map(x => f.id + ':' + x.id)));
-  const rules = {};
-  for (const [key, r] of Object.entries(d.field_rules)) {
-    if (!validKeys.has(key) || !r || typeof r !== 'object') continue;
-    const rule = {};
-    for (const k of ['min', 'max']) {
-      if (r[k] !== undefined && r[k] !== '') {
-        if (typeof r[k] !== 'number' || !Number.isFinite(r[k]) || r[k] < 0 || r[k] > 1e9) return res.status(400).json({ error: 'Некорректная граница числа.' });
-        rule[k] = r[k];
-      }
-    }
-    if (rule.min !== undefined && rule.max !== undefined && rule.min > rule.max) return res.status(400).json({ error: 'Минимум больше максимума.' });
-    if (r.domains?.length) {
-      if (!Array.isArray(r.domains) || r.domains.length > 20 || r.domains.some(x =>
-        typeof x !== 'string' || !/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$/i.test(x) || x.length > 253)) {
-        return res.status(400).json({ error: 'Укажи домены без https:// и пути.' });
-      }
-      if (rule.min !== undefined || rule.max !== undefined) return res.status(400).json({ error: 'Выбери числовую проверку или домены.' });
-      rule.domains = r.domains.map(x => x.toLowerCase());
-    }
-    rules[key] = rule;
-  }
-  saveConfig({ ...config(), checks: { ...checksConfig(), block_pending: d.block_pending === true,
-    rejection_cooldown_hours: d.rejection_cooldown_hours, field_rules: rules } });
-  res.json({ ok: true });
-});
-app.post('/api/checks/logout', (req, res) => {
-  req.session.destroy(() => res.json({ ok: true }));
 });
 const html = readFileSync(resolve(root, 'templates/index.html'), 'utf8')
   .replaceAll("{{ url_for('static', filename='panel.css') }}", '/static/panel.css')
@@ -163,12 +103,17 @@ app.post('/api/config', (req, res) => {
   res.json({ ok: true });
 });
 const snowflake = value => typeof value === 'string' && /^\d{17,20}$/.test(value) && BigInt(value) < 2n ** 64n;
+const idList = value => Array.isArray(value) && value.length <= 50 && value.every(snowflake);
 const shortText = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const identifier = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,36}$/.test(value);
 app.get('/api/features', (_req, res) => {
-  const c = config();
-  res.json({ forms: c.forms, panel_title: c.panel_title, panel_description: c.panel_description,
-    voice_hubs: c.voice_hubs, reviewer_role: c.reviewer_role, approved_role: c.approved_role,
+  const c = config(), checks = checksConfig();
+  const forms = c.forms.map(f => ({ ...f, fields: f.fields.map(x => ({
+    ...x, rule: checks.field_rules[f.id + ':' + x.id] || {}
+  })) }));
+  res.json({ forms, panel_title: c.panel_title, panel_description: c.panel_description,
+    voice_hubs: c.voice_hubs, review_roles: [...new Set([...checks.review_roles, c.reviewer_role].filter(Boolean))],
+    block_pending: checks.block_pending, rejection_cooldown_hours: checks.rejection_cooldown_hours,
     application_channel: c.application_channel, review_channel: c.review_channel, members_channel: c.members_channel });
 });
 app.get('/api/resources', async (_req, res) => {
@@ -180,12 +125,17 @@ app.post('/api/features', (req, res) => {
   const forms = d.forms;
   const hubs = d.voice_hubs;
   const invalid = () => res.status(400).json({ error: 'Проверь поля форм и войсов.' });
+  if (!idList(d.review_roles) || typeof d.block_pending !== 'boolean' ||
+      !Number.isInteger(d.rejection_cooldown_hours) || d.rejection_cooldown_hours < 0 ||
+      d.rejection_cooldown_hours > 8760) return invalid();
   if (!Array.isArray(forms) || forms.length < 1 || forms.length > 5 ||
       new Set(forms.map(f => f?.id)).size !== forms.length) return invalid();
   for (const f of forms) {
     if (!f || !identifier(f.id) || !shortText(f.label, 80) || !shortText(f.title, 45) ||
         !Array.isArray(f.fields) || f.fields.length < 1 || f.fields.length > 5 ||
-        new Set(f.fields.map(x => x?.id)).size !== f.fields.length) return invalid();
+        new Set(f.fields.map(x => x?.id)).size !== f.fields.length ||
+        !idList(f.approved_roles || []) || typeof f.nickname_template !== 'string' ||
+        f.nickname_template.length > 100) return invalid();
     for (const x of f.fields) {
       if (!x || !identifier(x.id) || !shortText(x.label, 45) ||
           (x.placeholder && (typeof x.placeholder !== 'string' || x.placeholder.length > 100)) ||
@@ -200,9 +150,16 @@ app.post('/api/features', (req, res) => {
         (h.category_id && h.category_id !== 'none' && !snowflake(h.category_id))) return invalid();
   }
   if (!shortText(d.panel_title, 256) || !shortText(d.panel_description, 1000) ||
-      !snowflake(d.application_channel) || !snowflake(d.review_channel) || !snowflake(d.members_channel) ||
-      (d.reviewer_role && !snowflake(d.reviewer_role)) || (d.approved_role && !snowflake(d.approved_role))) return invalid();
+      !snowflake(d.application_channel) || !snowflake(d.review_channel) || !snowflake(d.members_channel)) return invalid();
+  const fieldRules = {};
+  try {
+    for (const f of forms) for (const x of f.fields) {
+      const rule = normalizeRule(x.rule || {});
+      if (Object.keys(rule).length) fieldRules[f.id + ':' + x.id] = rule;
+    }
+  } catch (e) { return res.status(400).json({ error: e.message }); }
   const cleanForms = forms.map(f => ({ id: f.id, label: f.label.trim(), title: f.title.trim(),
+    approved_roles: [...new Set(f.approved_roles || [])], nickname_template: f.nickname_template.trim(),
     fields: f.fields.map(x => ({ id: x.id, label: x.label.trim(), placeholder: String(x.placeholder || ''),
       required: x.required !== false, paragraph: x.paragraph === true, max_length: x.max_length,
       validation: x.validation || 'text' })) }));
@@ -211,7 +168,8 @@ app.post('/api/features', (req, res) => {
   saveConfig({ ...config(), forms: cleanForms, voice_hubs: cleanHubs,
     panel_title: d.panel_title.trim(), panel_description: d.panel_description.trim(),
     application_channel: d.application_channel, review_channel: d.review_channel, members_channel: d.members_channel,
-    reviewer_role: d.reviewer_role || '', approved_role: d.approved_role || '' });
+    reviewer_role: '', approved_role: '', checks: { review_roles: [...new Set(d.review_roles)],
+      block_pending: d.block_pending, rejection_cooldown_hours: d.rejection_cooldown_hours, field_rules: fieldRules } });
   res.json({ ok: true });
 });
 app.post('/api/publish', async (_req, res) => {
