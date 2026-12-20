@@ -27,7 +27,8 @@ export function features(base) {
     mention_role: '1571878081961132123', default_type: 'attack', attach_screenshot: false,
     ...base.conflict_settings
   };
-  if (!result.conflict_settings.category) result.conflict_settings.category = '1584263650343129118';
+  if (base.conflict_settings?.category_version !== 1) result.conflict_settings.category = '1584263650343129118';
+  result.conflict_settings.category_version = 1;
   result.business_settings = {
     channel: '1584264631931772978', values: [250000, 500000, 900000],
     stakes: [50000, 100000, 200000], ...base.business_settings

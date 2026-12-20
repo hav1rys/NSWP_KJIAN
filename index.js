@@ -4,7 +4,9 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { root, config, saveConfig, token, saveToken } from './store.js';
-import { startBot, stopBot, botStatus, getLog, log, resources, publishForms, createLobby } from './bot.js';
+import { startBot, stopBot, botStatus, getLog, log, resources, publishForms, createLobby, targetGuild } from './bot.js';
+import { businesses, setBusiness, removeBusiness, publishBusinessSummary } from './business-ledger.js';
+import { businessKey, businessTier, tierKeys } from './business-values.js';
 import { checksConfig, normalizeRule } from './checks.js';
 import { rosterWithRoles, rosterOptions, searchMembers, memberProfile, saveMember, importMembers, removeRoster, excludeMember,
   clearRoster, restoreRoster, hasRosterBackup, onRosterChanged, onRosterLiveChange } from './roster.js';
@@ -141,14 +143,15 @@ app.post('/logout', (req, res) => {
 });
 const html = readFileSync(resolve(root, 'templates/index.html'), 'utf8')
   .replaceAll("{{ url_for('static', filename='panel.css') }}", '/static/panel.css');
-const pages = ['overview', 'forms', 'voices', 'roster', 'conflicts', 'config', 'logs'];
+const pages = ['overview', 'forms', 'voices', 'roster', 'conflicts', 'businesses', 'config', 'logs'];
 app.get('/', (_req, res) => res.redirect('/panel/overview'));
 app.get('/panel/:page', (req, res) => {
   const page = req.params.page;
   if (!pages.includes(page)) return res.sendStatus(404);
   const scripts = ['panel', ...(['forms', 'voices'].includes(page) ? ['editor'] : []),
-    ...(page === 'roster' ? ['roster', 'layout'] : []), ...(page === 'conflicts' ? ['conflicts'] : [])];
-  const body = html.replace(/<section id="(overview|forms|voices|roster|conflicts|config|logs)" class="page"[^>]*>[\s\S]*?<\/section>/g,
+    ...(page === 'roster' ? ['roster', 'layout'] : []), ...(page === 'conflicts' ? ['conflicts'] : []),
+    ...(page === 'businesses' ? ['businesses'] : [])];
+  const body = html.replace(/<section id="(overview|forms|voices|roster|conflicts|businesses|config|logs)" class="page"[^>]*>[\s\S]*?<\/section>/g,
     (section, id) => id === page ? section.replace(' class="page" hidden', ' class="page"') : '')
     .replace('{{ page }}', page).replace('{{ csrf }}', req.session.csrf)
     .replace('{{ page_scripts }}', scripts.map(name => '<script src="/static/' + name + '.js"></script>').join(''));
@@ -176,6 +179,38 @@ app.post('/api/config', (req, res) => {
 });
 const snowflake = value => typeof value === 'string' && /^\d{17,20}$/.test(value) && BigInt(value) < 2n ** 64n;
 const idList = value => Array.isArray(value) && value.length <= 50 && value.every(snowflake);
+const businessRoute = fn => async (req, res) => {
+  try { res.json(await fn(req)); } catch (error) { res.status(400).json({ error: error.message }); }
+};
+app.get('/api/businesses', businessRoute(async () => {
+  const guild = targetGuild(config().guild_id);
+  return { rows: businesses(guild.id), settings: config().business_settings };
+}));
+app.post('/api/businesses/settings', businessRoute(async req => {
+  const { channel, values, stakes } = req.body || {};
+  const amounts = a => Array.isArray(a) && a.length === 3 && a.every(n => Number.isSafeInteger(n) && n >= 0 && n <= 1000000000);
+  if (!snowflake(channel) || !amounts(values) || !amounts(stakes)) throw new Error('Проверь канал и суммы.');
+  saveConfig({ ...config(), business_settings: { channel, values, stakes } });
+  return { ok: true };
+}));
+app.post('/api/businesses/set', businessRoute(async req => {
+  const guild = targetGuild(config().guild_id), name = String(req.body?.name || '').trim();
+  const tier = req.body?.tier || businessTier(name);
+  if (!name || name.length > 70 || ![...tierKeys, 'unknown'].includes(tier)) throw new Error('Проверь название и категорию.');
+  const previous = String(req.body?.previous || '');
+  if (previous && (previous.length > 100 || businessKey(previous) !== previous)) throw new Error('Некорректное название.');
+  setBusiness(guild.id, name, tier, previous);
+  return { ok: true };
+}));
+app.post('/api/businesses/remove', businessRoute(async req => {
+  const guild = targetGuild(config().guild_id), key = String(req.body?.key || '');
+  if (!key || key.length > 100 || businessKey(key) !== key) throw new Error('Некорректное название.');
+  removeBusiness(guild.id, key); return { ok: true };
+}));
+app.post('/api/businesses/publish', businessRoute(async () => {
+  const guild = targetGuild(config().guild_id);
+  return { message: await publishBusinessSummary(guild) };
+}));
 app.get('/api/conflicts', (_req, res) => res.json(config().conflict_settings));
 app.post('/api/conflicts', (req, res) => {
   const d = req.body || {};
@@ -194,7 +229,7 @@ app.post('/api/conflicts', (req, res) => {
   }
   saveConfig({ ...config(), conflict_settings: { enabled: d.enabled, channel, category, time_role,
     timezone, voice_template, delete_source: d.delete_source, mention_role, default_type,
-    attach_screenshot: d.attach_screenshot } });
+    attach_screenshot: d.attach_screenshot, category_version: 1 } });
   res.json({ ok: true });
 });
 const rosterRoute = fn => async (req, res) => {

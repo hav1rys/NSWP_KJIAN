@@ -27,6 +27,7 @@
     <button class="nav" data-page="roster"><svg><use href="#users"/></svg>Участники клана</button>
     <button class="nav" data-page="voices"><svg><use href="#voice"/></svg>Голосовые каналы</button>
     <button class="nav" data-page="conflicts"><svg><use href="#file"/></svg>Конфликты</button>
+    <button class="nav" data-page="businesses"><svg><use href="#grid"/></svg>Бизнесы клана</button>
     <button class="nav" data-page="config"><svg><use href="#settings"/></svg>Настройки</button>
     <button class="nav" data-page="logs"><svg><use href="#terminal"/></svg>Журнал</button>
   </nav>
@@ -204,6 +205,27 @@
       </div>
       <button class="primary" type="submit">Сохранить настройки конфликтов</button>
     </form>
+  </section>
+  <section id="businesses" class="page" hidden>
+    <div class="eyebrow">CLAN BUSINESSES</div><h1>Бизнесы клана</h1>
+    <p class="subtitle">Учёт объектов, выплат и результатов конфликтов.</p>
+    <form id="business-settings">
+      <div class="box"><h2>Сводка в Discord</h2>
+        <label>ID канала<input name="channel" inputmode="numeric" required></label>
+        <div id="business-values"></div>
+        <button class="primary" type="submit">Сохранить суммы</button>
+        <button class="secondary" type="button" id="business-publish">Обновить сводку в Discord</button>
+      </div>
+    </form>
+    <div class="box"><h2>Объекты клана</h2>
+      <p class="hint">Добавь существующие бизнесы вручную. Для одинаковых объектов используй разные названия, например «Кафе № 1».</p>
+      <form id="business-add">
+        <label>Название<input name="name" maxlength="70" required></label>
+        <label>Категория<select name="tier"><option value="">Определить автоматически</option><option value="low">Обычные</option><option value="mid">Средние</option><option value="high">Крупные</option><option value="unknown">Без категории</option></select></label>
+        <button class="secondary" type="submit">Добавить / изменить</button>
+      </form>
+      <p id="business-total" class="hint"></p><div id="business-list"></div>
+    </div>
   </section>
   <section id="config" class="page" hidden>
     <div class="eyebrow">CONFIGURATION</div><h1>Настройки</h1>

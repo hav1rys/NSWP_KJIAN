@@ -5,6 +5,19 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { rosterGroups, softwareRoleIds, admissionRoles } from './roster-groups.js';
 import { parseConflict, formatFrom } from './conflict-parser.js';
+import { businessKey, businessTier, applyResult, totals } from './business-values.js';
+
+assert.equal(businessTier('Арт-галерея'), 'high');
+assert.equal(businessTier('Кафе № 1'), 'low');
+assert.equal(businessTier('Заправка'), 'mid');
+assert.equal(businessTier('Гранд-отель'), 'high');
+assert.equal(businessTier('Неизвестный объект'), 'unknown');
+assert.equal(businessKey('Арт-галерея'), businessKey('Арт галерея'));
+assert.equal(applyResult('attack', 'win'), 'add');
+assert.equal(applyResult('attack', 'loss'), 'keep');
+assert.equal(applyResult('defense', 'loss'), 'remove');
+assert.deepEqual(totals([{ tier: 'low' }, { tier: 'high' }], [250000, 500000, 900000])
+  .map(r => r.amount), [250000, 0, 900000]);
 
 const now = Date.parse('2026-12-20T12:00:00Z');
 const manual = parseConflict('@time 15 | Арт галерея | 12x12', '', 'Europe/Moscow', now);

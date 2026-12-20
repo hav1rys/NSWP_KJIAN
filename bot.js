@@ -11,6 +11,7 @@ import { canReview, canManageClan, submissionError, fieldError } from './checks.
 import { saveMember, rosterChanged, listRoster, excludeMember, discordRolesChanged, scheduleClanRoleSync } from './roster.js';
 import { clanManagedRoles, admissionRoles } from './roster-groups.js';
 import { handleConflict, stopConflictWorker } from './conflicts.js';
+import { resolveBusiness } from './business-ledger.js';
 
 let client = null;
 let generation = 0;
@@ -435,7 +436,8 @@ export async function startBot() {
     if (!i.guild || (cfg.guild_id && i.guildId !== cfg.guild_id)) return;
     try {
       const live = config();
-      if (i.isChatInputCommand() && i.commandName === 'setup') await setup(i, live);
+      if (i.isButton() && i.customId.startsWith('business:')) await resolveBusiness(i);
+      else if (i.isChatInputCommand() && i.commandName === 'setup') await setup(i, live);
       else if (i.isChatInputCommand() && i.commandName === 'clan-add') await addClanMember(i, live);
       else if (i.isButton() && i.customId.startsWith('clanmanage:')) await rosterButton(i);
       else if (i.isModalSubmit() && i.customId.startsWith('clanmanageform:')) await rosterButtonSubmit(i, live);

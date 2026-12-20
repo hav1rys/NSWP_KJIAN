@@ -5,6 +5,7 @@ import { ChannelType, PermissionFlagsBits, EmbedBuilder, ActionRowBuilder, Butto
 import { config, one, run } from './store.js';
 import { softwareRoleIds } from './roster-groups.js';
 import { parseConflict } from './conflict-parser.js';
+import { decisionButtons, recordBusinessEvent } from './business-ledger.js';
 
 const require = createRequire(import.meta.url);
 const processing = new Set(), errors = new Map();
@@ -124,10 +125,10 @@ async function processMessage(message, settings, command, attachment, log) {
     const link = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Войс').setEmoji('🔊')
       .setURL('https://discord.com/channels/' + guild.id + '/' + voice.id);
     const announcement = await message.channel.send({ embeds: [embed],
-      components: [new ActionRowBuilder().addComponents(link)], allowedMentions: { parse: [] },
+      components: [new ActionRowBuilder().addComponents(link), decisionButtons(message.id)], allowedMentions: { parse: [] },
       ...(settings.attach_screenshot ? { files: [{ attachment: bytes,
         name: 'conflict.' + (/\.(jpe?g)$/i.test(attachment.name || '') ? 'jpg' : 'png') }] } : {}) });
-    run('UPDATE conflict_posts SET announcement=? WHERE source=?', announcement.id, message.id);
+    recordBusinessEvent(message.id, guild.id, parsed.name, type, announcement.id);
     if (settings.delete_source) await message.delete().catch(error => log('Удаление исходного сообщения: ' + error.message));
     const previousError = errors.get(message.id);
     if (previousError) { await previousError.delete().catch(() => {}); errors.delete(message.id); }
