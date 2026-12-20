@@ -197,11 +197,13 @@
       <div class="box"><h2>Публикация</h2>
         <label>Шаблон имени войса<input name="voice_template" maxlength="100" required></label>
         <p class="hint">{name} — название объекта, {format} — например 12x12, {icon} — значок атаки или защиты.</p>
-        <label>Если тип не распознан<select name="default_type"><option value="attack">⚔️ Атака</option><option value="defense">🛡️ Защита</option></select></label>
+        <p class="hint">Атака или защита определяется по списку владений. Формат зависит от категории объекта.</p>
+        <label>Слоты бизнесов по МСК через запятую<input name="business_times" required></label>
+        <label>Слоты районов по МСК через запятую<input name="district_times" required></label>
         <label>Часовой пояс для времени на скриншоте<input name="timezone" required></label>
         <label class="check-label"><input type="checkbox" name="delete_source"> Удалять исходное сообщение после публикации</label>
         <label class="check-label"><input type="checkbox" name="attach_screenshot"> Прикладывать исходный скриншот</label>
-        <p class="hint">Отправь @time и скриншот. Можно вставить метку времени Discord в начало сообщения перед | Арт-галерея | 12x12 | атака. Также поддерживается @time 21:00 в часовом поясе панели.</p>
+        <p class="hint">Используй /конфликты. Бот выберет ближайший слот не раньше указанного времени.</p>
       </div>
       <button class="primary" type="submit">Сохранить настройки конфликтов</button>
     </form>

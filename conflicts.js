@@ -5,8 +5,9 @@ import { ChannelType, PermissionFlagsBits, EmbedBuilder, ActionRowBuilder, Butto
 import { config, one, run } from './store.js';
 import { softwareRoleIds } from './roster-groups.js';
 import { parseConflict } from './conflict-parser.js';
-import { decisionButtons, recordBusinessEvent } from './business-ledger.js';
-import { businessTier } from './business-values.js';
+import { decisionButtons, recordBusinessEvent, businesses, catalog } from './business-ledger.js';
+import { conflictRules } from './business-values.js';
+import { nextScheduledTime } from './conflict-time.js';
 
 const require = createRequire(import.meta.url);
 const processing = new Set(), errors = new Map();
@@ -84,36 +85,38 @@ function voiceOverwrites(category, cfg) {
 async function processMessage(message, settings, command, attachment, log) {
   const bytes = await imageBytes(attachment);
   let parsed = parseConflict(command, '', settings.timezone);
-  if (!parsed.complete || !parsed.type) {
+  if (!parsed.name || !parsed.at) {
     try {
       const ocr = await recognize(bytes);
       if (ocr.confidence >= 40) parsed = parseConflict(command, ocr.text, settings.timezone);
     } catch (error) { log('OCR конфликта: ' + error.message); }
   }
-  if (!parsed.complete) {
-    throw new Error('Не удалось уверенно прочитать данные. Отредактируй сообщение: \`@time 15 | Арт галерея | 12x12\`. Число — минут до конфликта.');
+  if (!parsed.name || !parsed.at) {
+    throw new Error('Не удалось прочитать время и объект. Используй /конфликты или укажи @time 21:00 | Арт-галерея.');
   }
   await publishConflict(message, settings, parsed, { bytes, attachment, log, deleteSource: true });
 }
 export async function publishConflict(message, settings, parsed, options = {}) {
   const { bytes, attachment, log = () => {}, deleteSource = false } = options;
   const cfg = config(), guild = message.guild;
-  if (businessTier(parsed.name) === 'district') parsed = { ...parsed, format: { a: 12, b: 12, label: '12x12' } };
+  const rules = conflictRules(parsed.name, businesses(guild.id), catalog());
+  parsed = { ...parsed, ...rules, at: nextScheduledTime(parsed.at,
+    rules.tier === 'district' ? settings.district_times : settings.business_times) };
   if (!settings.category) throw new Error('Администратору нужно выбрать категорию конфликтов в панели.');
   const category = await guild.channels.fetch(settings.category);
   if (category?.type !== ChannelType.GuildCategory) throw new Error('Категория конфликтов не найдена.');
-  const type = parsed.type || settings.default_type || 'attack';
+  const type = parsed.type;
   const icon = type === 'defense' ? '🛡️' : '⚔️';
   const existing = one('SELECT * FROM conflict_posts WHERE source=?', message.id);
   if (existing?.announcement) return;
   let voice = existing?.voice ? await guild.channels.fetch(existing.voice).catch(() => null) : null;
-  let created = false, mentionMessage;
+  let created = false;
   try {
     if (!voice) {
       const name = settings.voice_template.replaceAll('{name}', parsed.name)
         .replaceAll('{format}', parsed.format.label).replaceAll('{icon}', icon).slice(0, 100);
       voice = await guild.channels.create({ name: name || parsed.name, type: ChannelType.GuildVoice,
-        parent: category.id, userLimit: parsed.format.a + parsed.format.b,
+        parent: category.id, userLimit: parsed.format.a,
         permissionOverwrites: voiceOverwrites(category, cfg), reason: 'Голосовой канал конфликта' });
       created = true;
       run('INSERT OR REPLACE INTO conflict_posts (source,guild,voice,announcement) VALUES (?,?,?,NULL)',
@@ -121,27 +124,24 @@ export async function publishConflict(message, settings, parsed, options = {}) {
     }
     const timestamp = Math.floor(parsed.at / 1000);
     const role = settings.mention_role;
-    if (role && guild.roles.cache.has(role)) {
-      mentionMessage = await message.channel.send({ content: '<@&' + role + '>',
-        allowedMentions: { parse: [], roles: [role] } });
-    }
+    const mentionRole = role && guild.roles.cache.has(role) ? role : '';
     const count = parsed.format.a === parsed.format.b ? String(parsed.format.a)
       : parsed.format.a + ' на ' + parsed.format.b;
     const embed = new EmbedBuilder().setTitle(icon + ' ' + parsed.name)
-      .setDescription('**Время:** <t:' + timestamp + ':t> · <t:' + timestamp + ':R>\n**Количество участников:** ' + count);
+      .setDescription('**Время:** <t:' + timestamp + ':t> (<t:' + timestamp + ':R>)\n**Количество участников:** ' + count);
     const link = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Войс').setEmoji('🔊')
       .setURL('https://discord.com/channels/' + guild.id + '/' + voice.id);
-    const announcement = await message.channel.send({ embeds: [embed],
-      components: [new ActionRowBuilder().addComponents(link), decisionButtons(message.id)], allowedMentions: { parse: [] },
+    const announcement = await message.channel.send({ content: mentionRole ? '<@&' + mentionRole + '>' : undefined, embeds: [embed],
+      components: [new ActionRowBuilder().addComponents(link), decisionButtons(message.id)],
+      allowedMentions: { parse: [], roles: mentionRole ? [mentionRole] : [] },
       ...(settings.attach_screenshot && bytes && attachment ? { files: [{ attachment: bytes,
         name: 'conflict.' + (/\.(jpe?g)$/i.test(attachment.name || '') ? 'jpg' : 'png') }] } : {}) });
-    recordBusinessEvent(message.id, guild.id, parsed.name, type, announcement.id);
+    recordBusinessEvent(message.id, guild.id, parsed.name, type, announcement.id, rules.tier);
     if (deleteSource && settings.delete_source) await message.delete().catch(error => log('Удаление исходного сообщения: ' + error.message));
     const previousError = errors.get(message.id);
     if (previousError) { await previousError.delete().catch(() => {}); errors.delete(message.id); }
     return announcement;
   } catch (error) {
-    if (mentionMessage) await mentionMessage.delete().catch(() => {});
     if (created && voice) {
       await voice.delete('Ошибка публикации конфликта').catch(() => {});
       run('DELETE FROM conflict_posts WHERE source=?', message.id);

@@ -9,10 +9,10 @@ export function decisionButtons(source, disabled = false) {
     new ButtonBuilder().setCustomId('business:loss:' + source).setLabel('Поражение').setStyle(ButtonStyle.Danger).setDisabled(disabled)
   );
 }
-export function recordBusinessEvent(source, guild, name, kind, announcement) {
+export function recordBusinessEvent(source, guild, name, kind, announcement, tier) {
   batch([
     ['UPDATE conflict_posts SET announcement=? WHERE source=?', announcement, source],
-    ['INSERT OR IGNORE INTO business_events (source,guild,name,kind) VALUES (?,?,?,?)', source, guild, name, kind]
+    ['INSERT OR IGNORE INTO business_events (source,guild,name,kind,tier) VALUES (?,?,?,?,?)', source, guild, name, kind, tier]
   ]);
 }
 export const businesses = guild => all('SELECT name_key,name,tier FROM clan_businesses WHERE guild=? ORDER BY tier,name', guild);
@@ -100,7 +100,7 @@ export async function resolveBusiness(i) {
       const key = businessKey(event.name), action = applyResult(event.kind, result);
       const statements = [['UPDATE business_events SET result=? WHERE source=?', result, source]];
       if (action === 'add') statements.push(['INSERT OR IGNORE INTO clan_businesses (guild,name_key,name,tier) VALUES (?,?,?,?)',
-        i.guildId, key, event.name, businessTier(event.name)]);
+        i.guildId, key, event.name, event.tier || businessTier(event.name)]);
       if (action === 'remove') statements.push(['DELETE FROM clan_businesses WHERE guild=? AND name_key=?', i.guildId, key]);
       batch(statements);
     }
@@ -112,8 +112,7 @@ export async function resolveBusiness(i) {
         if (voice) await voice.delete('Конфликт завершён');
         run('UPDATE conflict_posts SET voice=NULL WHERE source=?', source);
       }
-      const embed = EmbedBuilder.from(i.message.embeds[0]).setFooter({ text: result === 'win' ? 'Результат · Победа' : 'Результат · Поражение' });
-      await i.message.edit({ embeds: [embed], components: [] });
+      await i.message.delete();
       try {
         await publishBusinessSummary(i.guild);
         await i.editReply('Конфликт завершён, сводка бизнесов обновлена.');
@@ -121,7 +120,7 @@ export async function resolveBusiness(i) {
         await i.editReply('Конфликт завершён. Обнови сводку вручную в панели, проверь права бота.');
       }
     } catch (error) {
-      await i.editReply('Результат сохранён. Не удалось закрыть войс или обновить сообщение. Проверь права бота и повтори нажатие.');
+      await i.editReply('Результат сохранён. Не удалось закрыть войс или удалить сообщение. Проверь права бота и повтори нажатие.');
       throw error;
     }
   } finally { resolving.delete(source); }

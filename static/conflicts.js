@@ -8,7 +8,7 @@
         const field = form.elements[key];
         if (!field) continue;
         if (field.type === 'checkbox') field.checked = Boolean(value);
-        else field.value = value || '';
+        else field.value = Array.isArray(value) ? value.join(', ') : value || '';
       }
     } catch (error) { toast(error.message); }
     try {
@@ -26,6 +26,7 @@
     data.enabled = form.elements.enabled.checked;
     data.delete_source = form.elements.delete_source.checked;
     data.attach_screenshot = form.elements.attach_screenshot.checked;
+    for (const key of ['business_times', 'district_times']) data[key] = data[key].split(',').map(s => s.trim()).filter(Boolean);
     const button = form.querySelector('button[type="submit"]');
     button.disabled = true;
     try { await api('/api/conflicts', data); toast('Настройки конфликтов сохранены.'); }

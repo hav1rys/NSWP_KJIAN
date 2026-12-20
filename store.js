@@ -85,7 +85,7 @@ db.exec(`
     source TEXT PRIMARY KEY, guild TEXT NOT NULL, voice TEXT, announcement TEXT
   );
   CREATE TABLE IF NOT EXISTS business_events (
-    source TEXT PRIMARY KEY, guild TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, result TEXT
+    source TEXT PRIMARY KEY, guild TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, result TEXT, tier TEXT
   );
   CREATE TABLE IF NOT EXISTS clan_businesses (
     guild TEXT NOT NULL, name_key TEXT NOT NULL, name TEXT NOT NULL, tier TEXT NOT NULL,
@@ -105,6 +105,9 @@ db.exec(`
     PRIMARY KEY (channel,position)
   );
 `);
+if (!db.exec('PRAGMA table_info(business_events)')[0].values.some(row => row[1] === 'tier')) {
+  db.run('ALTER TABLE business_events ADD COLUMN tier TEXT');
+}
 for (const item of businessCatalog) {
   db.run('INSERT OR IGNORE INTO business_catalog (name,tier,city) VALUES (?,?,?)', [item.name, item.tier, item.city]);
 }

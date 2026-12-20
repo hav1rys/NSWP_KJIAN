@@ -33,6 +33,17 @@ export function businessTier(name) {
   for (const index of [2, 1, 0]) if (patterns[index].test(key)) return tierKeys[index];
   return 'unknown';
 }
+export function conflictRules(name, owned, catalog) {
+  const key = businessKey(name);
+  const holding = owned.find(r => businessKey(r.name) === key);
+  const item = holding || catalog.find(r => businessKey(r.name) === key);
+  if (!item) throw new Error('Выбери бизнес или район из справочника.');
+  const tier = item.tier;
+  const size = { low: 3, mid: 6, high: 12, district: 12 }[tier];
+  if (!size) throw new Error('Выбери объект с настроенной категорией в справочнике.');
+  return { name: item?.name || name, tier, type: holding ? 'defense' : 'attack',
+    format: { a: size, b: size, label: size + 'x' + size } };
+}
 export function applyResult(kind, result) {
   if (result === 'win') return 'add';
   return kind === 'defense' ? 'remove' : 'keep';

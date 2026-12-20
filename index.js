@@ -220,18 +220,22 @@ app.post('/api/conflicts', (req, res) => {
   const channel = String(d.channel || '').trim(), category = String(d.category || '').trim();
   const time_role = String(d.time_role || '').trim(), timezone = String(d.timezone || '').trim();
   const voice_template = String(d.voice_template || '').trim();
-  const mention_role = String(d.mention_role || '').trim(), default_type = d.default_type;
+  const mention_role = String(d.mention_role || '').trim();
+  const validTimes = a => Array.isArray(a) && a.length > 0 && a.length <= 48 &&
+    a.every(t => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t));
   try { new Intl.DateTimeFormat('en-GB', { timeZone: timezone }).format(); }
   catch { return res.status(400).json({ error: 'Укажи корректный часовой пояс, например Europe/Moscow.' }); }
   if (typeof d.enabled !== 'boolean' || typeof d.delete_source !== 'boolean' || !snowflake(channel) ||
       (category && !snowflake(category)) || (time_role && !snowflake(time_role)) ||
-      (mention_role && !snowflake(mention_role)) || !['attack', 'defense'].includes(default_type) ||
+      (mention_role && !snowflake(mention_role)) || !validTimes(d.business_times) || !validTimes(d.district_times) ||
       typeof d.attach_screenshot !== 'boolean' ||
       !voice_template || voice_template.length > 100 || !timezone) {
     return res.status(400).json({ error: 'Проверь ID и шаблон названия.' });
   }
-  saveConfig({ ...config(), conflict_settings: { enabled: d.enabled, channel, category, time_role,
-    timezone, voice_template, delete_source: d.delete_source, mention_role, default_type,
+  const current = config();
+  saveConfig({ ...current, conflict_settings: { ...current.conflict_settings, enabled: d.enabled, channel, category, time_role,
+    timezone, voice_template, delete_source: d.delete_source, mention_role,
+    business_times: [...new Set(d.business_times)], district_times: [...new Set(d.district_times)],
     attach_screenshot: d.attach_screenshot, category_version: 1 } });
   res.json({ ok: true });
 });

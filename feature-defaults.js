@@ -25,6 +25,7 @@ export function features(base) {
     enabled: true, channel: '1571878828668751912', category: '1584263650343129118', time_role: '',
     timezone: 'Europe/Moscow', voice_template: '🎨 ┃ {name} | {format}', delete_source: true,
     mention_role: '1571878081961132123', default_type: 'attack', attach_screenshot: false,
+    business_times: ['03:30', '07:30', '11:30', '15:30', '19:30', '23:30'], district_times: ['21:00'],
     ...base.conflict_settings
   };
   if (base.conflict_settings?.category_version !== 1) result.conflict_settings.category = '1584263650343129118';
