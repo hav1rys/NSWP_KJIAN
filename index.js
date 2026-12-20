@@ -23,6 +23,9 @@ app.disable('x-powered-by');
 if (hosted) app.set('trust proxy', 1);
 app.use((req, res, next) => {
   if (!hosted && ![`127.0.0.1:${port}`, `localhost:${port}`].includes(req.headers.host)) return res.sendStatus(403);
+  // Bothost terminates HTTPS at its reverse proxy. The hosted panel is
+  // published over HTTPS even when the internal connection uses HTTP.
+  if (hosted) req.headers['x-forwarded-proto'] = 'https';
   res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' });
   next();
@@ -30,9 +33,20 @@ app.use((req, res, next) => {
 app.use(express.urlencoded({ extended: false, limit: '4kb' }));
 app.use(express.json({ limit: '16kb' }));
 app.use(session({
-  secret: randomBytes(48).toString('hex'), resave: false, saveUninitialized: false,
-  cookie: { httpOnly: true, secure: hosted, sameSite: 'strict', maxAge: 8 * 60 * 60 * 1000 }
+  name: 'clan.sid', secret: randomBytes(48).toString('hex'), resave: false, saveUninitialized: false,
+  cookie: { httpOnly: true, secure: hosted, sameSite: 'lax', maxAge: 8 * 60 * 60 * 1000 }
 }));
+function completeLogin(req, res) {
+  req.session.regenerate(error => {
+    if (error) return res.sendStatus(500);
+    req.session.auth = true;
+    req.session.csrf = randomBytes(32).toString('hex');
+    req.session.save(saveError => {
+      if (saveError) return res.sendStatus(500);
+      res.redirect('/');
+    });
+  });
+}
 app.get('/health', (_req, res) => res.json({ ok: true }));
 app.use('/static', express.static(resolve(root, 'static')));
 const attempts = new Map();
@@ -42,29 +56,19 @@ const loginHtml = readFileSync(resolve(root, 'templates/login.html'), 'utf8')
 app.get('/login', (req, res) => {
   if (hosted) return res.type('html').send(loginHtml.replace(/{% if error %}[\s\S]*?{% endif %}/g, ''));
   if (!equal(req.query.key, accessKey)) return res.sendStatus(403);
-  req.session.regenerate(error => {
-    if (error) return res.sendStatus(500);
-    req.session.auth = true;
-    req.session.csrf = randomBytes(32).toString('hex');
-    res.redirect('/');
-  });
+  completeLogin(req, res);
 });
 app.post('/login', (req, res) => {
   if (!hosted) return res.sendStatus(403);
   const key = req.ip, now = Date.now();
   const recent = (attempts.get(key) || []).filter(t => now - t < 60000);
   if (recent.length >= 10) return res.status(429).send('Слишком много попыток. Попробуй через минуту.');
-  if (!equal(req.body.password, password)) {
+  if (!equal(req.body?.password, password)) {
     attempts.set(key, [...recent, now]);
     return res.status(401).type('html').send(loginHtml.replace(/{% if error %}[\s\S]*?{% endif %}/g, '<p class="login-error">Неверный пароль.</p>'));
   }
   attempts.delete(key);
-  req.session.regenerate(error => {
-    if (error) return res.sendStatus(500);
-    req.session.auth = true;
-    req.session.csrf = randomBytes(32).toString('hex');
-    res.redirect('/');
-  });
+  completeLogin(req, res);
 });
 app.use((req, res, next) => {
   if (!req.session.auth) return req.path === '/' ? res.redirect('/login') : res.sendStatus(403);
