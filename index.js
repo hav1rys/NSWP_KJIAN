@@ -6,6 +6,8 @@ import { resolve } from 'node:path';
 import { root, config, saveConfig, token, saveToken } from './store.js';
 import { startBot, stopBot, botStatus, getLog, log, resources, publishForms, createLobby } from './bot.js';
 import { checksConfig, normalizeRule } from './checks.js';
+import { listRoster, rosterOptions, searchMembers, memberProfile, saveMember, importMembers, removeRoster } from './roster.js';
+import { layout, saveLayout, renderLayout, publishLayout } from './roster-layout.js';
 
 
 const hosted = !!process.env.PORT || process.env.PANEL_HOSTED === '1';
@@ -104,6 +106,55 @@ app.post('/api/config', (req, res) => {
 });
 const snowflake = value => typeof value === 'string' && /^\d{17,20}$/.test(value) && BigInt(value) < 2n ** 64n;
 const idList = value => Array.isArray(value) && value.length <= 50 && value.every(snowflake);
+const rosterRoute = fn => async (req, res) => {
+  try { res.json(await fn(req)); }
+  catch (e) { res.status(400).json({ error: e.message || 'Ошибка управления участниками.' }); }
+};
+app.get('/api/roster/layout', rosterRoute(async () => layout()));
+app.post('/api/roster/layout', rosterRoute(async req => {
+  const d = req.body || {};
+  const titles = ['title', 'leader_title', 'officer_title', 'member_title', 'responsibility_title'];
+  if (!snowflake(d.channel) || !/^#[0-9a-f]{6}$/i.test(d.color || '') ||
+      titles.some(k => !shortText(d[k], 100)) || !idList(d.leader_roles) || !idList(d.officer_roles) ||
+      !Array.isArray(d.responsibilities) || d.responsibilities.length > 30 ||
+      d.responsibilities.some(r => !r || typeof r.title !== 'string' || r.title.length > 100 || !shortText(r.text, 1500))) {
+    throw new Error('Проверь заголовки, канал и ответственных.');
+  }
+  const result = { channel: d.channel, color: d.color, leader_roles: [...new Set(d.leader_roles)],
+    officer_roles: [...new Set(d.officer_roles)], responsibilities: d.responsibilities.map(r =>
+      ({ title: r.title.trim(), text: r.text.trim() })) };
+  for (const k of titles) result[k] = d[k].trim();
+  saveLayout(result); return { ok: true };
+}));
+app.post('/api/roster/preview', rosterRoute(async () => ({ embeds: await renderLayout() })));
+app.post('/api/roster/publish', rosterRoute(async () => publishLayout()));
+app.get('/api/roster', rosterRoute(async () => ({ members: listRoster(), ...await rosterOptions() })));
+app.get('/api/roster/search', rosterRoute(async req => {
+  const q = String(req.query.q || '').trim();
+  if (q.length < 2 || q.length > 100) throw new Error('Введи имя или ID участника.');
+  return { members: await searchMembers(q) };
+}));
+app.post('/api/roster/import', rosterRoute(async req => {
+  const { roles, form_id } = req.body || {};
+  if (!idList(roles) || !roles.length) throw new Error('Выбери роли для импорта.');
+  return importMembers(roles, form_id);
+}));
+app.get('/api/roster/:id', rosterRoute(async req => {
+  if (!snowflake(req.params.id)) throw new Error('Некорректный ID.');
+  return memberProfile(req.params.id);
+}));
+app.post('/api/roster/:id', rosterRoute(async req => {
+  const { form_id, values, roles, sync_roles, apply_nickname } = req.body || {};
+  if (!snowflake(req.params.id) || !idList(roles) || !values || typeof values !== 'object' ||
+      Array.isArray(values) || Object.entries(values).some(([k, v]) =>
+        !identifier(k) || typeof v !== 'string' || v.length > 1000)) throw new Error('Проверь данные участника.');
+  await saveMember(req.params.id, form_id, values, roles, sync_roles === true, apply_nickname === true);
+  return { ok: true };
+}));
+app.post('/api/roster/:id/remove', rosterRoute(async req => {
+  if (!snowflake(req.params.id)) throw new Error('Некорректный ID.');
+  removeRoster(req.params.id); return { ok: true };
+}));
 const shortText = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const identifier = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,36}$/.test(value);
 app.get('/api/features', (_req, res) => {

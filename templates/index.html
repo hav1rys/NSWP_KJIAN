@@ -23,6 +23,7 @@
   <nav>
     <button class="nav active" data-page="overview"><svg><use href="#grid"/></svg>Обзор</button>
     <button class="nav" data-page="forms"><svg><use href="#file"/></svg>Заявки в клан</button>
+    <button class="nav" data-page="roster"><svg><use href="#users"/></svg>Участники клана</button>
     <button class="nav" data-page="voices"><svg><use href="#voice"/></svg>Голосовые каналы</button>
     <button class="nav" data-page="config"><svg><use href="#settings"/></svg>Настройки</button>
     <button class="nav" data-page="logs"><svg><use href="#terminal"/></svg>Журнал</button>
@@ -93,6 +94,53 @@
     <button class="primary" id="save-voices">Сохранить настройки войсов</button>
     <p class="hint">При входе бот создаёт личный канал в категории входного войса. Владелец получает кнопки в текстовом чате своего войса. «Убрать» отключает автоматическое создание для входного канала и сохраняет сам канал в Discord.</p>
   </section>
+  <section id="roster" class="page" hidden>
+    <div class="eyebrow">CLAN MEMBERS</div><h1>Участники клана</h1>
+    <p class="subtitle">Добавляй существующих участников и меняй их данные без подачи заявки.</p>
+    <div class="box" id="layout-box">
+      <h2>Оформление состава</h2>
+      <p class="hint">Лидер и офицеры отображаются первыми по выбранным ролям Discord.</p>
+      <label>Канал публикации<select id="layout-channel"></select></label>
+      <label>Заголовок эмбеда<input id="layout-title" maxlength="100"></label>
+      <label>Цвет эмбеда<input id="layout-color" type="color"></label>
+      <label>Роли лидера<select id="leader-roles" multiple size="4"></select></label>
+      <label>Роли офицеров<select id="officer-roles" multiple size="5"></select></label>
+      <label>Заголовок лидера<input id="leader-title" maxlength="100"></label>
+      <label>Заголовок офицеров<input id="officer-title" maxlength="100"></label>
+      <label>Заголовок остальных участников<input id="member-title" maxlength="100"></label>
+      <hr>
+      <label>Заголовок ответственных<input id="responsibility-title" maxlength="100"></label>
+      <div id="responsibility-list"></div>
+      <button class="secondary" id="add-responsibility">+ Ответственность</button>
+      <p class="hint">В тексте можно писать что угодно, включая упоминания пользователей и ролей. Упоминания в эмбеде не отправляют уведомления.</p>
+      <div class="actions">
+        <button class="primary" id="save-layout">Сохранить оформление</button>
+        <button class="secondary" id="preview-layout">Предпросмотр</button>
+        <button class="secondary" id="publish-layout">Опубликовать эмбед</button>
+      </div>
+      <div id="layout-preview"></div>
+    </div>
+    <div class="box">
+      <h2>Список участников</h2>
+      <label>Поиск в списке<input id="roster-filter" placeholder="Имя, ник или ID"></label>
+      <div id="roster-list"></div>
+    </div>
+    <div class="box">
+      <h2>Добавить из Discord</h2>
+      <label>Имя, ник или ID<input id="member-query" maxlength="100" placeholder="Начни вводить имя"></label>
+      <button class="secondary" id="member-search">Найти</button>
+      <div id="member-results"></div>
+    </div>
+    <div class="box" id="member-editor" hidden></div>
+    <div class="box">
+      <h2>Импорт по ролям</h2>
+      <p class="hint">Добавляет в список участников с любой выбранной ролью. Роли и ники в Discord при импорте сохраняются.</p>
+      <label>Форма клана или софтера<select id="import-form"></select></label>
+      <label>Роли Discord<select id="import-roles" multiple size="6"></select></label>
+      <button class="secondary" id="import-members">Импортировать</button>
+      <p class="hint">Для массового импорта включи Server Members Intent в Discord Developer Portal.</p>
+    </div>
+  </section>
   <datalist id="text-channels"></datalist><datalist id="voice-channels"></datalist>
   <datalist id="categories"></datalist><datalist id="guild-roles"></datalist>
   <section id="config" class="page" hidden>
@@ -123,5 +171,7 @@
 <div id="toast" role="status" hidden></div>
 <script src="{{ url_for('static', filename='panel.js') }}"></script>
 <script src="/static/editor.js"></script>
+<script src="/static/roster.js"></script>
+<script src="/static/layout.js"></script>
 </body>
 </html>

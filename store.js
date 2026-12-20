@@ -69,6 +69,15 @@ db.exec(`
     application INTEGER PRIMARY KEY, guild INTEGER NOT NULL, user INTEGER NOT NULL,
     status TEXT NOT NULL, reviewed_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS clan_roster (
+    guild INTEGER NOT NULL, user INTEGER NOT NULL, form_id TEXT NOT NULL,
+    profile TEXT NOT NULL, managed_roles TEXT NOT NULL, updated_at INTEGER NOT NULL,
+    PRIMARY KEY (guild,user)
+  );
+  CREATE TABLE IF NOT EXISTS roster_publications (
+    channel INTEGER NOT NULL, position INTEGER NOT NULL, message INTEGER NOT NULL,
+    PRIMARY KEY (channel,position)
+  );
 `);
 function persist() {
   writeFile('clan.sqlite3', db.export());
@@ -95,4 +104,12 @@ export function run(sql, ...args) {
   const result = one('SELECT CAST(last_insert_rowid() AS TEXT) AS id');
   persist();
   return { lastInsertRowid: result.id };
+}
+export function batch(statements) {
+  db.exec('BEGIN');
+  try {
+    for (const [sql, ...args] of statements) db.run(sql, args);
+    db.exec('COMMIT');
+  } catch (error) { db.exec('ROLLBACK'); throw error; }
+  persist();
 }

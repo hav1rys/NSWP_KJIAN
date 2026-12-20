@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node index.js",
     "test": "node smoke-test.js",
-    "check": "node --check index.js && node --check bot.js && node --check store.js && node --check extensions.js && node --check feature-defaults.js && node --check checks.js && node --check static/panel.js && node --check static/editor.js"
+    "check": "node --check index.js && node --check bot.js && node --check store.js && node --check extensions.js && node --check feature-defaults.js && node --check checks.js && node --check roster.js && node --check roster-layout.js && node --check static/panel.js && node --check static/editor.js && node --check static/roster.js && node --check static/layout.js"
   },
   "engines": { "node": ">=20.0.0" },
   "dependencies": {

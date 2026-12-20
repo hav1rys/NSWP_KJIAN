@@ -186,7 +186,7 @@ async function voiceUpdate(before, after, cfg) {
     }
   }
 }
-function targetGuild(id) {
+export function targetGuild(id) {
   if (!client?.isReady()) throw new Error('Сначала подключи бота к Discord.');
   const guild = id ? client.guilds.cache.get(id) : client.guilds.cache.first();
   if (!guild) throw new Error('Сервер Discord недоступен.');

@@ -1,0 +1,139 @@
+(() => {
+  const $ = id => document.getElementById(id);
+  let data, editing, limit = 100;
+  const el = (tag, text, cls) => {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (cls) node.className = cls;
+    return node;
+  };
+  function button(text, fn, cls = 'secondary') {
+    const b = el('button', text, cls); b.type = 'button'; b.onclick = fn; return b;
+  }
+  function options(select, items, selected = []) {
+    select.replaceChildren();
+    for (const [id, label] of items) {
+      const option = el('option', label); option.value = id; option.selected = selected.includes(id); select.append(option);
+    }
+  }
+  async function load() {
+    data = await api('/api/roster');
+    const previous = $('import-form').value;
+    options($('import-form'), data.forms.map(f => [f.id, f.label]), [previous || data.forms[0]?.id]);
+    options($('import-roles'), data.roles.map(r => [r.id, r.name]));
+    renderList();
+  }
+  function renderList() {
+    if (!data) return;
+    const root = $('roster-list'), q = $('roster-filter').value.toLowerCase();
+    root.replaceChildren();
+    const rows = data.members.filter(m => [m.id, ...Object.values(m.values)].some(v => String(v).toLowerCase().includes(q)));
+    root.append(el('p', 'Найдено ' + rows.length, 'hint'));
+    for (const m of rows.slice(0, limit)) {
+      const card = el('div', undefined, 'roster-row');
+      const info = el('div');
+      info.append(el('strong', m.values.name || m.values.nick || m.id),
+        el('p', (data.forms.find(f => f.id === m.form_id)?.label || m.form_id) + ' · ' + m.id, 'hint'));
+      card.append(info, button('Настроить', () => open(m.id))); root.append(card);
+    }
+    if (!rows.length) root.append(el('p', 'Участников пока нет. Найди человека в Discord или используй импорт.', 'hint'));
+    if (rows.length > limit) root.append(button('Показать ещё', () => { limit += 100; renderList(); }));
+  }
+  async function open(id) {
+    try {
+      if (!data) await load();
+      const profile = await api('/api/roster/' + id);
+      const parts = (profile.nickname || '').split(' | ');
+      editing = { ...profile, formId: profile.stored?.form_id || data.forms[0]?.id,
+        values: { name: profile.stored?.values?.name || (parts.length > 1 ? parts.slice(1).join(' | ') : profile.nickname || profile.name),
+          nick: parts.length > 1 ? parts[0] : '',
+          ...profile.stored?.values } };
+      if (!data.forms.some(f => f.id === editing.formId)) editing.formId = data.forms[0]?.id;
+      editing.roles = data.roles.filter(r => profile.roles.includes(r.id) &&
+        data.forms.some(f => f.approved_roles.includes(r.id))).map(r => r.id);
+      if (!profile.stored) editing.roles = [...(data.forms.find(f => f.id === editing.formId)?.approved_roles || [])];
+      renderEditor();
+      $('member-editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (e) { toast(e.message); }
+  }
+  function renderEditor() {
+    const root = $('member-editor'); root.hidden = false; root.replaceChildren();
+    root.append(el('h2', 'Настройка · ' + editing.name), el('p', editing.username + ' · ' + editing.id, 'hint'));
+    const formLabel = el('label', 'Тип участника'), form = el('select');
+    options(form, data.forms.map(f => [f.id, f.label]), [editing.formId]);
+    form.onchange = () => {
+      editing.formId = form.value;
+      editing.roles = [...(data.forms.find(f => f.id === form.value)?.approved_roles || [])];
+      renderEditor();
+    };
+    formLabel.append(form); root.append(formLabel);
+    const selected = data.forms.find(f => f.id === editing.formId);
+    for (const f of selected?.fields || []) {
+      const label = el('label', f.label), input = el('input');
+      input.value = editing.values[f.id] || ''; input.maxLength = Math.min(f.max_length || 500, 1000);
+      input.oninput = () => { editing.values[f.id] = input.value; };
+      label.append(input); root.append(label);
+    }
+    const roleLabel = el('label', 'Роли клана'), roleSelect = el('select');
+    roleSelect.multiple = true; roleSelect.size = 5;
+    const allowed = new Set(data.forms.flatMap(f => f.approved_roles));
+    options(roleSelect, data.roles.filter(r => allowed.has(r.id)).map(r => [r.id, r.name]), editing.roles);
+    roleSelect.onchange = () => { editing.roles = [...roleSelect.selectedOptions].map(o => o.value); };
+    roleLabel.append(roleSelect); root.append(roleLabel);
+    root.append(el('p', 'Текущий ник в Discord — ' + (editing.nickname || 'не задан'), 'hint'));
+    const sync = el('input'); sync.type = 'checkbox'; sync.checked = true;
+    const syncLabel = el('label', undefined, 'check-label');
+    syncLabel.append(sync, document.createTextNode('Синхронизировать роли клана с выбором выше'));
+    const nick = el('input'); nick.type = 'checkbox'; nick.checked = true;
+    const nickLabel = el('label', undefined, 'check-label');
+    nickLabel.append(nick, document.createTextNode('Применить шаблон ника ' + (selected?.nickname_template || '(пустой)')));
+    root.append(syncLabel, nickLabel);
+    const actions = el('div', undefined, 'actions');
+    actions.append(button('Сохранить участника', async () => {
+      if (sync.checked && !confirm('Синхронизировать роли клана? Другие роли останутся без изменений.')) return;
+      try {
+        await api('/api/roster/' + editing.id, { form_id: editing.formId, values: editing.values,
+          roles: editing.roles, sync_roles: sync.checked, apply_nickname: nick.checked });
+        root.hidden = true; editing = null; await load(); toast('Участник сохранён.');
+      } catch (e) { toast(e.message); }
+    }, 'primary'), button('Закрыть', () => { root.hidden = true; editing = null; }));
+    if (editing.stored) actions.append(button('Убрать из списка', async () => {
+      if (!confirm('Убрать из списка панели? Роли и ник в Discord сохранятся.')) return;
+      try {
+        await api('/api/roster/' + editing.id + '/remove', {});
+        root.hidden = true; editing = null; await load(); toast('Участник убран из списка.');
+      } catch (e) { toast(e.message); }
+    }, 'danger'));
+    root.append(actions);
+  }
+  async function search() {
+    try {
+      const q = $('member-query').value.trim(), root = $('member-results');
+      const result = await api('/api/roster/search?q=' + encodeURIComponent(q));
+      root.replaceChildren();
+      if (!result.members.length) root.append(el('p', 'Ничего не найдено.', 'hint'));
+      for (const m of result.members) {
+        const row = el('div', undefined, 'roster-row');
+        row.append(el('span', m.name + ' · ' + m.username), button('Настроить', () => open(m.id)));
+        root.append(row);
+      }
+    } catch (e) { toast(e.message); }
+  }
+  document.addEventListener('panel-page', async e => {
+    if (e.detail !== 'roster') return;
+    try { await load(); } catch (error) {
+      $('roster-list').replaceChildren(el('p', error.message, 'hint')); toast(error.message);
+    }
+  });
+  $('roster-filter').oninput = () => { limit = 100; renderList(); };
+  $('member-search').onclick = search;
+  $('member-query').onkeydown = e => { if (e.key === 'Enter') search(); };
+  $('import-members').onclick = async () => {
+    const roles = [...$('import-roles').selectedOptions].map(o => o.value), form_id = $('import-form').value;
+    if (!roles.length) return toast('Выбери роли для импорта.');
+    try {
+      const result = await api('/api/roster/import', { roles, form_id });
+      await load(); toast('Добавлено участников ' + result.count);
+    } catch (e) { toast(e.message); }
+  };
+})();
