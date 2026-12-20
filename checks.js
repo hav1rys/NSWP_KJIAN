@@ -9,8 +9,13 @@ export function checksConfig() {
   };
 }
 export function canReview(i) {
-  const c = checksConfig(), legacy = config().reviewer_role;
-  return [...c.review_roles, legacy].filter(Boolean).some(id => i.member?.roles?.cache?.has(id));
+  const cfg = config(), c = checksConfig();
+  return [...c.review_roles, cfg.reviewer_role, ...(cfg.roster_layout?.leader_roles || []),
+    ...(cfg.roster_layout?.officer_roles || [])].filter(Boolean).some(id => i.member?.roles?.cache?.has(id));
+}
+export function canManageClan(i) {
+  const l = config().roster_layout || {};
+  return [...(l.leader_roles || []), ...(l.officer_roles || [])].some(id => i.member?.roles?.cache?.has(id));
 }
 export function normalizeRule(r = {}) {
   const rule = {};

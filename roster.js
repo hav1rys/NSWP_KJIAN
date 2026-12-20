@@ -3,6 +3,9 @@ import { targetGuild } from './bot.js';
 
 const guild = () => targetGuild(config().guild_id);
 const insert = 'INSERT OR REPLACE INTO clan_roster (guild,user,form_id,profile,managed_roles,updated_at) VALUES (?,?,?,?,?,?)';
+let changed = () => {};
+export function onRosterChanged(fn) { changed = fn; }
+export function rosterChanged() { changed(); }
 function decode(row) {
   return { id: row.user, form_id: row.form_id, values: JSON.parse(row.profile),
     managed_roles: JSON.parse(row.managed_roles), updated_at: row.updated_at };
@@ -14,7 +17,7 @@ export function listRoster() {
       JOIN applications a ON a.id=m.application LEFT JOIN form_details d ON d.application=a.id
       WHERE m.guild=?`, id)) {
     if (entries.has(r.user)) continue;
-    const values = { name: r.name, nick: r.nick || '' };
+    const values = { name: r.name, nick: r.nick || '', uid: r.uid || '' };
     if (r.answers) for (const a of JSON.parse(r.answers)) values[a.id] = a.value;
     entries.set(r.user, { id: r.user, form_id: r.form_id || r.kind, values, managed_roles: [], updated_at: '' });
   }
@@ -43,10 +46,12 @@ export async function memberProfile(id) {
 export async function saveMember(id, formId, values, roles, syncRoles, applyNickname) {
   const g = guild(), cfg = config(), form = cfg.forms.find(f => f.id === formId);
   if (!form) throw new Error('Форма не найдена.');
+  if (values.__rank && !['leader', 'officer', 'member', 'software'].includes(values.__rank)) throw new Error('Некорректное место в составе.');
   const member = await g.members.fetch({ user: id, force: true });
   if (member.user.bot) throw new Error('Нельзя добавить бота.');
   const old = one('SELECT * FROM clan_roster WHERE guild=? AND user=?', g.id, id);
-  const managed = new Set(cfg.forms.flatMap(f => f.approved_roles || []));
+  const managed = new Set([...cfg.forms.flatMap(f => f.approved_roles || []),
+    ...(cfg.roster_layout?.leader_roles || []), ...(cfg.roster_layout?.officer_roles || [])]);
   if (old) for (const r of JSON.parse(old.managed_roles)) managed.add(r);
   if (syncRoles) {
     if (roles.some(r => !managed.has(r))) throw new Error('Выбери роли, настроенные для форм клана.');
@@ -72,6 +77,7 @@ export async function saveMember(id, formId, values, roles, syncRoles, applyNick
   }
   const savedRoles = syncRoles ? roles : old ? JSON.parse(old.managed_roles) : [];
   run(insert, g.id, id, formId, JSON.stringify(values), JSON.stringify(savedRoles), Date.now());
+  rosterChanged();
 }
 export async function importMembers(roleIds, formId) {
   const g = guild(), form = config().forms.find(f => f.id === formId);
@@ -95,7 +101,7 @@ export async function importMembers(roleIds, formId) {
         JSON.stringify((form.approved_roles || []).filter(r => m.roles.cache.has(r))), Date.now()]);
       existing.add(m.id);
     }
-    if (members.size < 1000) { batch(statements); return { count: statements.length }; }
+    if (members.size < 1000) { batch(statements); rosterChanged(); return { count: statements.length }; }
     after = [...members.keys()].reduce((a, b) => BigInt(a) > BigInt(b) ? a : b);
   }
   throw new Error('Сервер превышает предел импорта 50 000 участников.');
@@ -104,4 +110,19 @@ export function removeRoster(id) {
   run('DELETE FROM clan_roster WHERE guild=? AND user=?', guild().id, id);
   // Mark as hidden so an old approved application does not reappear.
   run(insert, guild().id, id, '__hidden__', '{}', '[]', Date.now());
+  rosterChanged();
+}
+export async function excludeMember(id) {
+  const g = guild(), cfg = config(), member = await g.members.fetch({ user: id, force: true });
+  const old = one('SELECT managed_roles FROM clan_roster WHERE guild=? AND user=?', g.id, id);
+  const managed = new Set([...cfg.forms.flatMap(f => f.approved_roles || []),
+    ...(cfg.roster_layout?.leader_roles || []), ...(cfg.roster_layout?.officer_roles || []),
+    ...(old ? JSON.parse(old.managed_roles) : [])]);
+  const remove = [...managed].filter(r => member.roles.cache.has(r));
+  for (const id of remove) {
+    const role = await g.roles.fetch(id);
+    if (role && !role.editable) throw new Error('Бот не может снять роль ' + id);
+  }
+  if (remove.length) await member.roles.remove(remove, 'Исключён из клана');
+  removeRoster(id);
 }

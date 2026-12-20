@@ -6,8 +6,9 @@ import { resolve } from 'node:path';
 import { root, config, saveConfig, token, saveToken } from './store.js';
 import { startBot, stopBot, botStatus, getLog, log, resources, publishForms, createLobby } from './bot.js';
 import { checksConfig, normalizeRule } from './checks.js';
-import { listRoster, rosterOptions, searchMembers, memberProfile, saveMember, importMembers, removeRoster } from './roster.js';
-import { layout, saveLayout, renderLayout, publishLayout } from './roster-layout.js';
+import { listRoster, rosterOptions, searchMembers, memberProfile, saveMember, importMembers, removeRoster, excludeMember, onRosterChanged } from './roster.js';
+import { layout, saveLayout, renderLayout, publishLayout, scheduleLayoutUpdate } from './roster-layout.js';
+onRosterChanged(scheduleLayoutUpdate);
 
 
 const hosted = !!process.env.PORT || process.env.PANEL_HOSTED === '1';
@@ -113,7 +114,7 @@ const rosterRoute = fn => async (req, res) => {
 app.get('/api/roster/layout', rosterRoute(async () => layout()));
 app.post('/api/roster/layout', rosterRoute(async req => {
   const d = req.body || {};
-  const titles = ['title', 'leader_title', 'officer_title', 'member_title', 'responsibility_title'];
+  const titles = ['title', 'leader_title', 'officer_title', 'member_title', 'software_title', 'responsibility_title'];
   if (!snowflake(d.channel) || !/^#[0-9a-f]{6}$/i.test(d.color || '') ||
       titles.some(k => !shortText(d[k], 100)) || !idList(d.leader_roles) || !idList(d.officer_roles) ||
       !Array.isArray(d.responsibilities) || d.responsibilities.length > 30 ||
@@ -128,7 +129,7 @@ app.post('/api/roster/layout', rosterRoute(async req => {
 }));
 app.post('/api/roster/preview', rosterRoute(async () => ({ embeds: await renderLayout() })));
 app.post('/api/roster/publish', rosterRoute(async () => publishLayout()));
-app.get('/api/roster', rosterRoute(async () => ({ members: listRoster(), ...await rosterOptions() })));
+app.get('/api/roster', rosterRoute(async () => ({ members: listRoster(), ...await rosterOptions(), layout: layout() })));
 app.get('/api/roster/search', rosterRoute(async req => {
   const q = String(req.query.q || '').trim();
   if (q.length < 2 || q.length > 100) throw new Error('Введи имя или ID участника.');
@@ -154,6 +155,10 @@ app.post('/api/roster/:id', rosterRoute(async req => {
 app.post('/api/roster/:id/remove', rosterRoute(async req => {
   if (!snowflake(req.params.id)) throw new Error('Некорректный ID.');
   removeRoster(req.params.id); return { ok: true };
+}));
+app.post('/api/roster/:id/exclude', rosterRoute(async req => {
+  if (!snowflake(req.params.id)) throw new Error('Некорректный ID.');
+  await excludeMember(req.params.id); return { ok: true };
 }));
 const shortText = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const identifier = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,36}$/.test(value);

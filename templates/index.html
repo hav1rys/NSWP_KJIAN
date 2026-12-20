@@ -99,7 +99,7 @@
     <p class="subtitle">Добавляй существующих участников и меняй их данные без подачи заявки.</p>
     <div class="box" id="layout-box">
       <h2>Оформление состава</h2>
-      <p class="hint">Лидер и офицеры отображаются первыми по выбранным ролям Discord.</p>
+      <p class="hint">Выбранные роли лидера и офицеров определяют порядок состава, право одобрять заявки и команду /clan-add.</p>
       <label>Канал публикации<select id="layout-channel"></select></label>
       <label>Заголовок эмбеда<input id="layout-title" maxlength="100"></label>
       <label>Цвет эмбеда<input id="layout-color" type="color"></label>
@@ -108,6 +108,7 @@
       <label>Заголовок лидера<input id="leader-title" maxlength="100"></label>
       <label>Заголовок офицеров<input id="officer-title" maxlength="100"></label>
       <label>Заголовок остальных участников<input id="member-title" maxlength="100"></label>
+      <label>Заголовок софтеров<input id="software-title" maxlength="100"></label>
       <hr>
       <label>Заголовок ответственных<input id="responsibility-title" maxlength="100"></label>
       <div id="responsibility-list"></div>
@@ -127,9 +128,23 @@
     </div>
     <div class="box">
       <h2>Добавить из Discord</h2>
+      <div class="actions">
+        <button class="secondary" id="add-member">Добавить участника</button>
+        <button class="secondary" id="add-software">Добавить софтера</button>
+      </div>
+      <div id="add-by-id" hidden>
+        <label>Discord ID человека<input id="add-id" inputmode="numeric" maxlength="20" placeholder="Например, 123456789012345678"></label>
+        <button class="primary" id="open-add">Продолжить</button>
+      </div>
       <label>Имя, ник или ID<input id="member-query" maxlength="100" placeholder="Начни вводить имя"></label>
       <button class="secondary" id="member-search">Найти</button>
       <div id="member-results"></div>
+    </div>
+    <div class="box">
+      <h2>Исключить из клана</h2>
+      <label>Discord ID<input id="exclude-id" inputmode="numeric" placeholder="ID человека"></label>
+      <button class="danger" id="exclude-member">Исключить</button>
+      <p class="hint">Снимает настроенные роли клана и убирает человека из состава. Из сервера не удаляет.</p>
     </div>
     <div class="box" id="member-editor" hidden></div>
     <div class="box">

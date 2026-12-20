@@ -1,6 +1,6 @@
 (() => {
   const $ = id => document.getElementById(id);
-  let data, editing, limit = 100;
+  let data, editing, limit = 100, addMode = 'member';
   const el = (tag, text, cls) => {
     const node = document.createElement(tag);
     if (text !== undefined) node.textContent = text;
@@ -44,13 +44,20 @@
       if (!data) await load();
       const profile = await api('/api/roster/' + id);
       const parts = (profile.nickname || '').split(' | ');
-      editing = { ...profile, formId: profile.stored?.form_id || data.forms[0]?.id,
+        editing = { ...profile, formId: profile.stored?.form_id || data.forms[0]?.id,
         values: { name: profile.stored?.values?.name || (parts.length > 1 ? parts.slice(1).join(' | ') : profile.nickname || profile.name),
           nick: parts.length > 1 ? parts[0] : '',
           ...profile.stored?.values } };
       if (!data.forms.some(f => f.id === editing.formId)) editing.formId = data.forms[0]?.id;
+      editing.rank = profile.stored?.values?.__rank || (profile.stored
+        ? (data.layout.leader_roles.some(id => profile.roles.includes(id)) ? 'leader'
+          : data.layout.officer_roles.some(id => profile.roles.includes(id)) ? 'officer'
+          : profile.stored.form_id === 'software' ? 'software' : 'member') : addMode);
+      if (!profile.stored && addMode === 'software') editing.formId = data.forms.find(f => f.id === 'software')?.id || editing.formId;
+      editing.values.__rank = editing.rank;
       editing.roles = data.roles.filter(r => profile.roles.includes(r.id) &&
-        data.forms.some(f => f.approved_roles.includes(r.id))).map(r => r.id);
+        (data.forms.some(f => f.approved_roles.includes(r.id)) ||
+          [...data.layout.leader_roles, ...data.layout.officer_roles].includes(r.id))).map(r => r.id);
       if (!profile.stored) editing.roles = [...(data.forms.find(f => f.id === editing.formId)?.approved_roles || [])];
       renderEditor();
       $('member-editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -59,16 +66,29 @@
   function renderEditor() {
     const root = $('member-editor'); root.hidden = false; root.replaceChildren();
     root.append(el('h2', 'Настройка · ' + editing.name), el('p', editing.username + ' · ' + editing.id, 'hint'));
-    const formLabel = el('label', 'Тип участника'), form = el('select');
+    const rankLabel = el('label', 'Место в составе'), rank = el('select');
+    options(rank, [['leader','Лидер'], ['officer','Офицер'], ['member','Участник'], ['software','Софтёр']], [editing.rank]);
+    rank.onchange = () => {
+      editing.rank = rank.value; editing.values.__rank = rank.value;
+      const f = data.forms.find(x => x.id === (rank.value === 'software' ? 'software' : 'player'));
+      if (f) editing.formId = f.id;
+      editing.roles = [...(f?.approved_roles || []), ...rankRoles(rank.value)];
+      renderEditor();
+    };
+    rankLabel.append(rank); root.append(rankLabel);
+    const formLabel = el('label', 'Форма для ролей и ника'), form = el('select');
     options(form, data.forms.map(f => [f.id, f.label]), [editing.formId]);
     form.onchange = () => {
       editing.formId = form.value;
-      editing.roles = [...(data.forms.find(f => f.id === form.value)?.approved_roles || [])];
+      editing.roles = [...(data.forms.find(f => f.id === form.value)?.approved_roles || []), ...rankRoles(editing.rank)];
       renderEditor();
     };
     formLabel.append(form); root.append(formLabel);
     const selected = data.forms.find(f => f.id === editing.formId);
-    for (const f of selected?.fields || []) {
+    const visibleFields = editing.rank === 'software'
+      ? [{ id: 'name', label: 'Имя' }]
+      : [{ id: 'name', label: 'Имя' }, { id: 'nick', label: 'Игровой ник' }, { id: 'uid', label: 'UID' }];
+    for (const f of visibleFields) {
       const label = el('label', f.label), input = el('input');
       input.value = editing.values[f.id] || ''; input.maxLength = Math.min(f.max_length || 500, 1000);
       input.oninput = () => { editing.values[f.id] = input.value; };
@@ -76,7 +96,7 @@
     }
     const roleLabel = el('label', 'Роли клана'), roleSelect = el('select');
     roleSelect.multiple = true; roleSelect.size = 5;
-    const allowed = new Set(data.forms.flatMap(f => f.approved_roles));
+    const allowed = new Set([...data.forms.flatMap(f => f.approved_roles), ...rankRoles('leader'), ...rankRoles('officer')]);
     options(roleSelect, data.roles.filter(r => allowed.has(r.id)).map(r => [r.id, r.name]), editing.roles);
     roleSelect.onchange = () => { editing.roles = [...roleSelect.selectedOptions].map(o => o.value); };
     roleLabel.append(roleSelect); root.append(roleLabel);
@@ -106,6 +126,9 @@
     }, 'danger'));
     root.append(actions);
   }
+  function rankRoles(rank) {
+    return rank === 'leader' ? data.layout.leader_roles : rank === 'officer' ? data.layout.officer_roles : [];
+  }
   async function search() {
     try {
       const q = $('member-query').value.trim(), root = $('member-results');
@@ -126,6 +149,28 @@
     }
   });
   $('roster-filter').oninput = () => { limit = 100; renderList(); };
+  function startAdd(mode) {
+    addMode = mode;
+    $('add-by-id').hidden = false;
+    $('add-id').value = '';
+    $('add-id').focus();
+  }
+  $('add-member').onclick = () => startAdd('member');
+  $('add-software').onclick = () => startAdd('software');
+  function openAdd() {
+    const id = $('add-id').value.trim();
+    if (!/^\d{17,20}$/.test(id)) return toast('Укажи Discord ID.');
+    open(id);
+  }
+  $('open-add').onclick = openAdd;
+  $('add-id').onkeydown = e => { if (e.key === 'Enter') openAdd(); };
+  $('exclude-member').onclick = async () => {
+    const id = $('exclude-id').value.trim();
+    if (!/^\d{17,20}$/.test(id)) return toast('Укажи Discord ID.');
+    if (!confirm('Исключить из состава и снять роли клана?')) return;
+    try { await api('/api/roster/' + id + '/exclude', {}); $('exclude-id').value = ''; await load(); toast('Участник исключён.'); }
+    catch (e) { toast(e.message); }
+  };
   $('member-search').onclick = search;
   $('member-query').onkeydown = e => { if (e.key === 'Enter') search(); };
   $('import-members').onclick = async () => {

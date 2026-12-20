@@ -60,7 +60,8 @@
     $('officer-roles').onchange = e => { state.officer_roles = [...e.target.selectedOptions].map(o => o.value); };
     for (const [id, key] of Object.entries({
       'layout-title':'title', 'layout-color':'color', 'leader-title':'leader_title',
-      'officer-title':'officer_title', 'member-title':'member_title', 'responsibility-title':'responsibility_title'
+      'officer-title':'officer_title', 'member-title':'member_title', 'software-title':'software_title',
+      'responsibility-title':'responsibility_title'
     })) {
       $(id).value = state[key]; $(id).oninput = () => { state[key] = $(id).value; };
     }
@@ -72,7 +73,13 @@
     for (const embed of embeds) {
       const card = el('div', undefined, 'discord-preview embed-preview');
       card.style.borderLeftColor = '#' + embed.color.toString(16).padStart(6, '0');
-      card.append(el('strong', embed.title), el('pre', embed.description)); root.append(card);
+      card.append(el('strong', embed.title));
+      if (embed.description) card.append(el('pre', embed.description));
+      const fields = el('div', undefined, 'embed-fields');
+      for (const f of embed.fields || []) {
+        const col = el('div'); col.append(el('strong', f.name), el('pre', f.value)); fields.append(col);
+      }
+      card.append(fields); root.append(card);
     }
   }
   document.addEventListener('panel-page', async e => {

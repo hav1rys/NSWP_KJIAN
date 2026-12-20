@@ -1,4 +1,4 @@
-import { EmbedBuilder, ChannelType, escapeMarkdown } from 'discord.js';
+import { EmbedBuilder, ChannelType, escapeMarkdown, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { config, saveConfig, one, all, run } from './store.js';
 import { targetGuild } from './bot.js';
 import { listRoster } from './roster.js';
@@ -6,35 +6,35 @@ import { listRoster } from './roster.js';
 export function layout() {
   const c = config();
   return {
-    channel: c.members_channel, title: 'Состав клана', color: '#7861e9',
+    channel: c.members_channel, title: 'Состав клана:', color: '#7861e9',
     leader_title: 'Лидер', officer_title: 'Офицеры', member_title: 'Участники',
-    responsibility_title: 'Ответственные лица', leader_roles: [], officer_roles: [],
-    responsibilities: [], ...c.roster_layout
+    software_title: 'Софтеры', responsibility_title: 'Ответственные лица',
+    leader_roles: [], officer_roles: [], responsibilities: [], ...c.roster_layout
   };
 }
 export function saveLayout(value) { saveConfig({ ...config(), roster_layout: value }); }
 const guild = () => targetGuild(config().guild_id);
 const clean = value => escapeMarkdown(String(value || '')).replace(/@/g, '@\u200b');
+const color = l => parseInt(l.color.slice(1), 16);
 function mentionText(text) {
   const value = text.trim();
   return /^\d{17,20}$/.test(value) ? `<@${value}>` : value;
 }
-function chunks(lines, size = 3700) {
-  const result = []; let current = '';
-  for (const line of lines) {
-    const parts = String(line).match(/[\s\S]{1,3500}/gu) || [''];
-    for (const part of parts) {
-      if (current && current.length + part.length + 1 > size) { result.push(current); current = ''; }
-      current += (current ? '\n' : '') + part;
-    }
+function sectionEmbeds(title, rows, withUid, colorValue) {
+  const result = [];
+  for (let i = 0; i < rows.length; i += 18) {
+    const part = rows.slice(i, i + 18);
+    const prefix = part.length > 1 ? '• ' : '';
+    const tags = part.map(r => prefix + '<@' + r.id + '>').join('\n');
+    const uids = part.map(r => prefix + clean(r.uid || '—').slice(0, 40)).join('\n');
+    const fields = [{ name: 'Тэг', value: tags, inline: true }];
+    if (withUid) fields.push({ name: 'UID', value: uids, inline: true });
+    result.push({ title: i ? title + ' · ' + (Math.floor(i / 18) + 1) : title, color: colorValue, fields });
   }
-  if (current) result.push(current);
   return result;
 }
 export async function renderLayout() {
-  const g = guild(), l = layout(), roster = listRoster();
-  const groups = [[], [], []];
-  // Resolve current Discord roles, limiting concurrent requests.
+  const g = guild(), l = layout(), roster = listRoster(), groups = [[], [], [], []];
   for (let offset = 0; offset < roster.length; offset += 5) {
     const members = await Promise.all(roster.slice(offset, offset + 5).map(r =>
       g.members.fetch({ user: r.id, force: true }).then(member => ({ r, member })).catch(error => {
@@ -44,41 +44,77 @@ export async function renderLayout() {
     for (const item of members) {
       if (!item) continue;
       const { r, member } = item;
+      const explicit = ['leader', 'officer', 'member', 'software'].indexOf(r.values.__rank);
       const rank = l.leader_roles.some(id => member.roles.cache.has(id)) ? 0
-        : l.officer_roles.some(id => member.roles.cache.has(id)) ? 1 : 2;
-      const name = r.values.nick || r.values.name || member.displayName;
-      groups[rank].push({ id: r.id, name: String(name).slice(0, 100) });
+        : l.officer_roles.some(id => member.roles.cache.has(id)) ? 1
+        : explicit >= 0 ? explicit : r.form_id === 'software' ? 3 : 2;
+      groups[rank].push({ id: r.id, uid: r.values.uid || '' });
     }
   }
-  const lines = [];
-  for (const [index, title] of [l.leader_title, l.officer_title, l.member_title].entries()) {
-    if (!groups[index].length) continue;
-    if (lines.length) lines.push('');
-    lines.push('**' + clean(title) + '**');
-    groups[index].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-    for (const m of groups[index]) lines.push('• <@' + m.id + '> · ' + clean(m.name));
-  }
-  if (l.responsibilities.length) {
-    if (lines.length) lines.push('');
-    lines.push('**' + clean(l.responsibility_title) + '**');
-    for (const r of l.responsibilities) {
-      lines.push((r.title ? '**' + clean(r.title) + ':** ' : '') + mentionText(r.text));
+  const c = color(l), embeds = [{ title: l.title, color: c }];
+  const titles = [l.leader_title, l.officer_title, l.member_title, l.software_title];
+  groups.forEach((rows, i) => {
+    if (rows.length) embeds.push(...sectionEmbeds(titles[i], rows, i !== 3, c));
+  });
+  for (let i = 0; i < l.responsibilities.length; i += 6) {
+    const part = l.responsibilities.slice(i, i + 6);
+    // Keep individual field values within Discord's embed limits.
+    for (const r of part) {
+      const text = mentionText(r.text);
+      const pieces = [];
+      let remaining = text;
+      while (remaining.length) {
+        let length = Math.min(900, remaining.length);
+        if (length < remaining.length && /[\uD800-\uDBFF]/.test(remaining[length - 1])) length--;
+        pieces.push(remaining.slice(0, length)); remaining = remaining.slice(length);
+      }
+      if (!pieces.length) pieces.push('—');
+      for (let n = 0; n < pieces.length; n++) {
+        const field = { name: (r.title || 'Ответственность') + (n ? ' · далее' : ''), value: pieces[n], inline: true };
+        embeds.push({ title: l.responsibility_title, color: c, fields: [field] });
+      }
     }
   }
-  const descriptions = chunks(lines.length ? lines : ['Состав пока пуст.']);
-  return descriptions.map((description, index) => ({
-    title: index ? l.title + ' · ' + (index + 1) : l.title,
-    description, color: parseInt(l.color.slice(1), 16)
-  }));
+  // Combine responsibility fields into cards while respecting Discord limits.
+  const compact = [];
+  for (const e of embeds) {
+    const last = compact.at(-1);
+    if (e.title === l.responsibility_title && last?.title === e.title && last.fields &&
+        last.fields.length < 6 && embedSize(last) + embedSize(e) < 5500) last.fields.push(...e.fields);
+    else compact.push(e);
+  }
+  return compact;
+}
+function embedSize(e) {
+  return (e.title || '').length + (e.description || '').length +
+    (e.fields || []).reduce((n, f) => n + f.name.length + f.value.length, 0);
+}
+function bundles(embeds) {
+  const result = []; let current = [], size = 0;
+  for (const e of embeds) {
+    const length = embedSize(e);
+    if (current.length && (current.length >= 10 || size + length > 5900)) {
+      result.push(current); current = []; size = 0;
+    }
+    current.push(e); size += length;
+  }
+  if (current.length) result.push(current);
+  return result;
 }
 export async function publishLayout() {
   const g = guild(), l = layout(), channel = await g.channels.fetch(l.channel);
   if (channel?.type !== ChannelType.GuildText) throw new Error('Выбери текстовый канал.');
-  const embeds = await renderLayout();
+  const embeds = await renderLayout(), groups = bundles(embeds);
   const previous = new Map(all('SELECT position,message FROM roster_publications WHERE channel=?', channel.id)
     .map(r => [Number(r.position), r.message]));
-  for (const [index, data] of embeds.entries()) {
-    const payload = { embeds: [new EmbedBuilder(data)], allowedMentions: { parse: [] } };
+  for (const [index, group] of groups.entries()) {
+    const controls = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('clanmanage:member').setLabel('Добавить участника').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('clanmanage:software').setLabel('Добавить софтера').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('clanmanage:exclude').setLabel('Исключить').setStyle(ButtonStyle.Danger)
+    );
+    const payload = { embeds: group.map(e => new EmbedBuilder(e)), allowedMentions: { parse: [] },
+      components: index === groups.length - 1 ? [controls] : [] };
     let message;
     if (previous.has(index)) {
       try { message = await channel.messages.fetch(previous.get(index)); }
@@ -92,11 +128,18 @@ export async function publishLayout() {
     }
     previous.delete(index);
   }
-  // Remove only surplus messages previously created by this feature.
   for (const [index, id] of previous) {
     try { await (await channel.messages.fetch(id)).delete(); }
     catch (error) { if (error.code !== 10008) throw error; }
     run('DELETE FROM roster_publications WHERE channel=? AND position=?', channel.id, index);
   }
   return { count: embeds.length };
+}
+let timer;
+export function scheduleLayoutUpdate() {
+  const l = layout();
+  if (!one('SELECT message FROM roster_publications WHERE channel=? LIMIT 1', l.channel)) return;
+  clearTimeout(timer);
+  timer = setTimeout(() => publishLayout().catch(error => console.error('Обновление состава:', error.message)), 3000);
+  timer.unref();
 }

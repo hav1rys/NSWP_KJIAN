@@ -102,4 +102,6 @@ hr{border:0;border-top:1px solid var(--border);margin:20px 0}
 .roster-row .hint{margin:2px 0}
 .embed-preview{margin-top:14px}
 .embed-preview pre{border:0;background:transparent;padding:0;min-height:0;margin:6px 0 0;font:14px/1.5 "Segoe UI",system-ui,sans-serif}
+.embed-fields{display:flex;flex-wrap:wrap;gap:14px;margin-top:8px}
+.embed-fields>div{min-width:80px;max-width:100%}
 @media(max-width:600px){nav{flex-wrap:wrap}.nav{flex:1 1 30%}}
