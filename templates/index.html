@@ -24,6 +24,7 @@
     <button class="nav active" data-page="overview"><svg><use href="#grid"/></svg>Обзор</button>
     <button class="nav" data-page="forms"><svg><use href="#file"/></svg>Формы заявок</button>
     <button class="nav" data-page="voices"><svg><use href="#voice"/></svg>Голосовые каналы</button>
+    <a class="nav" href="/checks"><svg><use href="#settings"/></svg>Проверки и доступ</a>
     <button class="nav" data-page="config"><svg><use href="#settings"/></svg>Настройки</button>
     <button class="nav" data-page="logs"><svg><use href="#terminal"/></svg>Журнал</button>
   </nav>
@@ -58,7 +59,8 @@
     <div class="box"><h2>Панель в Discord</h2>
       <label>Заголовок<input id="panel-title" maxlength="256"></label>
       <label>Описание<textarea id="panel-description" maxlength="1000"></textarea></label>
-      <label>Канал заявок<input id="application-channel" list="text-channels"></label>
+      <label>Канал с кнопками подачи<input id="application-channel" list="text-channels"></label>
+      <label>Канал рассмотрения заявок<input id="review-channel" list="text-channels"></label>
       <label>Канал участников<input id="members-channel" list="text-channels"></label>
       <label>Роль проверяющего<input id="reviewer-role" list="guild-roles" placeholder="Необязательно, ID роли"></label>
       <label>Роль после одобрения<input id="approved-role" list="guild-roles" placeholder="Необязательно, ID роли"></label>

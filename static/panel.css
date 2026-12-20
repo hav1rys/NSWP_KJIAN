@@ -19,6 +19,7 @@ nav{display:grid;gap:6px}
 .nav{display:flex;align-items:center;gap:13px;text-align:left;background:transparent;border:1px solid transparent;border-radius:10px;padding:12px;color:var(--muted);font-weight:550}
 .nav:hover,.nav.active{background:#29243f;color:#c7b8ff}
 .nav.active{border-color:#44385f}
+.nav{text-decoration:none}
 .aside-foot{margin-top:auto;border-top:1px solid var(--border);padding:19px 10px 0;display:flex;gap:9px;align-items:center}
 .dot{width:8px;height:8px;display:inline-block;border-radius:50%;background:var(--green);flex-shrink:0}
 main{width:min(1120px,100%);padding:0 48px 60px;margin:0 auto}
@@ -87,4 +88,8 @@ hr{border:0;border-top:1px solid var(--border);margin:20px 0}
 .discord-preview{background:#24252c;border-left:4px solid #7861e9;border-radius:6px;padding:15px 18px}
 .discord-preview p{color:#c6c7d2;margin:5px 0 12px;white-space:pre-wrap}
 .preview-button{background:#5865f2;color:white;border-radius:5px;padding:5px 10px;font-size:13px}
+.discord-login{display:block;text-align:center;text-decoration:none;margin-top:12px}
+.checks-body{display:block}
+.checks-main{max-width:850px;margin:auto}
+.checks-main .box{margin-top:20px}
 @media(max-width:600px){nav{flex-wrap:wrap}.nav{flex:1 1 30%}}

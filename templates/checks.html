@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Проверки и доступ · Clan Control</title>
+  <link rel="stylesheet" href="/static/panel.css">
+</head>
+<body class="checks-body">
+<main class="checks-main">
+  <header><span>Clan Control / Проверки и доступ</span><button class="secondary" id="logout">Выйти</button></header>
+  <a id="back" class="text-btn" href="/" hidden>← Панель управления</a>
+  <div class="eyebrow">APPLICATION REVIEW</div>
+  <h1>Проверки и доступ</h1>
+  <p class="subtitle">Настрой права проверяющих и правила подачи заявок.</p>
+  <section id="access-box" class="box" hidden>
+    <h2>Права доступа</h2>
+    <p class="hint">Укажи ID через пробел, запятую или с новой строки. Права на изменение этих списков есть у администратора панели.</p>
+    <label>Роли проверяющих<textarea id="review-roles"></textarea></label>
+    <label>Пользователи, которые проверяют заявки<textarea id="review-users"></textarea></label>
+    <label class="check-label"><input id="manage-guild" type="checkbox"> Разрешить проверку пользователям с правом «Управление сервером»</label>
+    <hr>
+    <label>Роли настройки проверок на сайте<textarea id="config-roles"></textarea></label>
+    <label>Пользователи с доступом к настройке проверок<textarea id="config-users"></textarea></label>
+    <p class="hint" id="oauth-hint"></p>
+    <button class="primary" id="save-access">Сохранить доступ</button>
+  </section>
+  <section class="box">
+    <h2>Правила заявок</h2>
+    <label class="check-label"><input id="block-pending" type="checkbox"> Запретить повторную заявку, пока предыдущая рассматривается</label>
+    <label>Ожидание после отказа, часов<input id="cooldown" type="number" min="0" max="8760" value="0"></label>
+    <p class="hint">0 — без ожидания. Срок учитывается для отказов после включения этой версии.</p>
+  </section>
+  <section class="box">
+    <h2>Проверка полей</h2>
+    <p class="hint">Задай границы чисел или список разрешённых доменов для ссылки. Пустые значения отключают дополнительные ограничения.</p>
+    <div id="field-rules"></div>
+  </section>
+  <button class="primary" id="save-rules">Сохранить правила</button>
+  <div id="notice" role="status" class="note" hidden></div>
+</main>
+<script src="/static/checks.js"></script>
+</body>
+</html>

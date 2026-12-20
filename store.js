@@ -29,6 +29,7 @@ export function config() {
   const base = {
     guild_id: process.env.GUILD_ID || '',
     application_channel: '1571878562988826724',
+    review_channel: '1584219593700802691',
     members_channel: '1584190012226797609',
     voice_lobby: process.env.VOICE_LOBBY_ID || '',
     ...readJson('bot-config.json', {})
@@ -64,6 +65,10 @@ db.exec(`
     application INTEGER PRIMARY KEY, form_id TEXT NOT NULL, title TEXT NOT NULL, answers TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS published_panels (channel INTEGER PRIMARY KEY, message INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS review_events (
+    application INTEGER PRIMARY KEY, guild INTEGER NOT NULL, user INTEGER NOT NULL,
+    status TEXT NOT NULL, reviewed_at INTEGER NOT NULL
+  );
 `);
 function persist() {
   writeFile('clan.sqlite3', db.export());

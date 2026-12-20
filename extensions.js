@@ -3,6 +3,7 @@ import {
   TextInputStyle, EmbedBuilder, ChannelType, PermissionFlagsBits, escapeMarkdown
 } from 'discord.js';
 import { config, one, run } from './store.js';
+import { submissionError, fieldError } from './checks.js';
 
 const row = (...buttons) => new ActionRowBuilder().addComponents(...buttons);
 const btn = (id, label, style = ButtonStyle.Secondary) =>
@@ -40,6 +41,8 @@ export async function submitForm(i, form, reviewButtons) {
   for (const [index, f] of form.fields.entries()) {
     const value = answers[index].value;
     if (!value) continue;
+    const error = fieldError(form.id, f.id, value);
+    if (error) return i.reply({ content: `${f.label}: ${error}`, ephemeral: true });
     if (f.validation === 'number' && !/^\d+(?:[.,]\d+)?$/.test(value)) {
       return i.reply({ content: `Поле «${f.label}» должно содержать число.`, ephemeral: true });
     }
@@ -53,15 +56,13 @@ export async function submitForm(i, form, reviewButtons) {
   }
   await i.deferReply({ ephemeral: true });
   const cfg = config();
-  if (one("SELECT id FROM applications WHERE guild=? AND user=? AND status='pending'", i.guildId, i.user.id)) {
-    return i.editReply('У тебя уже есть заявка на рассмотрении.');
-  }
-  const channel = await i.guild.channels.fetch(cfg.application_channel);
+  const blocked = submissionError(i.guildId, i.user.id);
+  if (blocked) return i.editReply(blocked);
+  const channel = await i.guild.channels.fetch(cfg.review_channel || cfg.application_channel);
   if (channel?.type !== ChannelType.GuildText) throw new Error('Канал заявок недоступен');
   // Recheck after the network request to prevent duplicate submissions.
-  if (one("SELECT id FROM applications WHERE guild=? AND user=? AND status='pending'", i.guildId, i.user.id)) {
-    return i.editReply('У тебя уже есть заявка на рассмотрении.');
-  }
+  const blockedAfterFetch = submissionError(i.guildId, i.user.id);
+  if (blockedAfterFetch) return i.editReply(blockedAfterFetch);
   const answer = key => answers.find(a => a.id === key)?.value || '';
   const id = run('INSERT INTO applications (guild,user,kind,name,nick,uid,hours,frequency,screenshot) VALUES (?,?,?,?,?,?,?,?,?)',
     i.guildId, i.user.id, 'custom', answer('name') || answers[0]?.value || i.user.username,
@@ -90,7 +91,8 @@ export async function createPersonalVoice(member, hub) {
   const name = hub.template.replaceAll('{user}', member.displayName).replaceAll('{username}', member.user.username).slice(0, 100);
   const lobby = guild.channels.cache.get(hub.id);
   const channel = await guild.channels.create({
-    name: name || 'Личный канал', type: ChannelType.GuildVoice, parent: lobby?.parentId,
+    name: name || 'Личный канал', type: ChannelType.GuildVoice,
+    parent: hub.category_id === 'none' ? undefined : hub.category_id || lobby?.parentId || undefined,
     userLimit: hub.limit || 0, reason: 'Персональный войс'
   });
   if (member.voice.channelId !== hub.id) {

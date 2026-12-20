@@ -16,6 +16,8 @@ export function features(base) {
     panel_title: 'Заявки в клан',
     panel_description: 'Выбери нужную форму заявки.',
     reviewer_role: '', approved_role: '',
+    checks: { review_roles: [], reviewer_users: [], configurator_roles: [], configurator_users: [],
+      allow_manage_guild: true, block_pending: true, rejection_cooldown_hours: 0, field_rules: {} },
     voice_hubs: base.voice_lobby ? [{ id: base.voice_lobby, template: '🔊 {user}', limit: 0, controls: true }] : [],
     ...base
   };

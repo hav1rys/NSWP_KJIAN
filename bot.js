@@ -6,6 +6,7 @@ import {
 import { config, saveConfig, token, one, all, run } from './store.js';
 import { formPanel, formModal, customEmbed, submitForm, voiceHub, createPersonalVoice,
   voiceControl, voiceControlSubmit } from './extensions.js';
+import { canReview, submissionError, fieldError } from './checks.js';
 
 let client = null;
 let generation = 0;
@@ -78,10 +79,13 @@ async function submit(i, kind, cfg) {
     } catch { return i.reply({ content: 'Укажи корректную ссылку на скриншот.', ephemeral: true }); }
   }
   await i.deferReply({ ephemeral: true });
-  const channel = await i.guild.channels.fetch(cfg.application_channel);
+  const channel = await i.guild.channels.fetch(cfg.review_channel || cfg.application_channel);
   if (!channel || channel.type !== ChannelType.GuildText) throw new Error('Канал заявок недоступен');
-  if (one("SELECT id FROM applications WHERE guild=? AND user=? AND status='pending'", i.guildId, i.user.id)) {
-    return i.editReply('У тебя уже есть заявка на рассмотрении.');
+  const blocked = submissionError(i.guildId, i.user.id);
+  if (blocked) return i.editReply(blocked);
+  for (const key of ['name', 'nick', 'uid', 'hours', 'frequency', 'screenshot']) {
+    const error = fieldError(kind, key, field(key));
+    if (error) return i.editReply(`${key}: ${error}`);
   }
   const result = run('INSERT INTO applications (guild,user,kind,name,nick,uid,hours,frequency,screenshot) VALUES (?,?,?,?,?,?,?,?,?)',
     i.guildId, i.user.id, kind, field('name'), field('nick') || null, field('uid') || null,
@@ -98,7 +102,7 @@ async function submit(i, kind, cfg) {
   return i.editReply(`Заявка №${id} отправлена.`);
 }
 async function review(i, status, cfg) {
-  if (!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild) && !(cfg.reviewer_role && i.member?.roles?.cache?.has(cfg.reviewer_role))) {
+  if (!canReview(i)) {
     return i.reply({ content: 'Нужны права управления сервером.', ephemeral: true });
   }
   await i.deferReply({ ephemeral: true });
@@ -123,6 +127,8 @@ async function review(i, status, cfg) {
         i.guildId, row.user, row.id, msg.id);
     }
     run('UPDATE applications SET status=? WHERE id=?', status, row.id);
+    run('INSERT OR REPLACE INTO review_events (application,guild,user,status,reviewed_at) VALUES (?,?,?,?,?)',
+      row.id, i.guildId, row.user, status, Date.now());
     await i.message.edit({ embeds: [embed({ ...row, status })], components: [] }).catch(error => log(error.message));
     await i.editReply('Решение сохранено.');
   } finally { reviewing.delete(row.id); }
@@ -172,6 +178,11 @@ function targetGuild(id) {
   const guild = id ? client.guilds.cache.get(id) : client.guilds.cache.first();
   if (!guild) throw new Error('Сервер Discord недоступен.');
   return guild;
+}
+export async function memberRoles(userId) {
+  const guild = targetGuild(config().guild_id);
+  const member = await guild.members.fetch({ user: userId, force: true });
+  return [...member.roles.cache.keys()];
 }
 export async function resources() {
   const guild = targetGuild(config().guild_id);

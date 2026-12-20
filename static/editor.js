@@ -37,7 +37,7 @@
     state = await api('/api/features'); normalize(); loaded = true;
     for (const [id, key] of Object.entries({
       'panel-title':'panel_title', 'panel-description':'panel_description',
-      'application-channel':'application_channel', 'members-channel':'members_channel',
+      'application-channel':'application_channel', 'review-channel':'review_channel', 'members-channel':'members_channel',
       'reviewer-role':'reviewer_role', 'approved-role':'approved_role'
     })) {
       $(id).value = state[key] || '';
@@ -136,6 +136,21 @@
       const name = resourceData?.channels.find(c => c.id === h.id)?.name || h.id;
       title.append(el('h2', name), button('Убрать', () => { state.voice_hubs.splice(index, 1); renderHubs(); }, 'danger'));
       card.append(title);
+      const lobby = resourceData?.channels.find(c => c.id === h.id);
+      const categoryName = id => resourceData?.channels.find(c => c.id === id)?.name || id;
+      card.append(el('p', 'Категория входного канала — ' +
+        (lobby ? (lobby.parent ? categoryName(lobby.parent) : 'без категории') : 'нет данных'), 'hint'));
+      const categoryLabel = el('label', 'Категория личных каналов');
+      const category = el('select');
+      const choices = [['', 'Как у входного канала'], ['none', 'Без категории']];
+      (resourceData?.channels || []).filter(c => c.type === 4).forEach(c => choices.push([c.id, c.name]));
+      if (h.category_id && !choices.some(([id]) => id === h.category_id)) choices.push([h.category_id, h.category_id]);
+      for (const [id, label] of choices) {
+        const option = el('option', label); option.value = id; category.append(option);
+      }
+      category.value = h.category_id || '';
+      category.onchange = () => { h.category_id = category.value; };
+      categoryLabel.append(category); card.append(categoryLabel);
       input(card, 'Шаблон имени личного канала', h.template, 100, v => { h.template = v; });
       card.append(el('p', '{user} — отображаемое имя, {username} — имя аккаунта.', 'hint'));
       const limit = input(card, 'Лимит участников, 0 — без лимита', h.limit, 2, v => { h.limit = Number(v); }, 'number');
