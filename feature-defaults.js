@@ -21,6 +21,17 @@ export function features(base) {
     voice_hubs: base.voice_lobby ? [{ id: base.voice_lobby, template: '🔊 {user}', limit: 0, controls: true }] : [],
     ...base
   };
+  result.conflict_settings = {
+    enabled: true, channel: '1571878828668751912', category: '1584263650343129118', time_role: '',
+    timezone: 'Europe/Moscow', voice_template: '🎨 ┃ {name} | {format}', delete_source: true,
+    mention_role: '1571878081961132123', default_type: 'attack', attach_screenshot: false,
+    ...base.conflict_settings
+  };
+  if (!result.conflict_settings.category) result.conflict_settings.category = '1584263650343129118';
+  result.business_settings = {
+    channel: '1584264631931772978', values: [250000, 500000, 900000],
+    stakes: [50000, 100000, 200000], ...base.business_settings
+  };
   result.forms = result.forms.map(f => ({
     ...f,
     approved_roles: f.approved_roles ?? (base.approved_role ? [base.approved_role] : []),

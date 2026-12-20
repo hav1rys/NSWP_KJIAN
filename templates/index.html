@@ -26,6 +26,7 @@
     <button class="nav" data-page="forms"><svg><use href="#file"/></svg>Заявки в клан</button>
     <button class="nav" data-page="roster"><svg><use href="#users"/></svg>Участники клана</button>
     <button class="nav" data-page="voices"><svg><use href="#voice"/></svg>Голосовые каналы</button>
+    <button class="nav" data-page="conflicts"><svg><use href="#file"/></svg>Конфликты</button>
     <button class="nav" data-page="config"><svg><use href="#settings"/></svg>Настройки</button>
     <button class="nav" data-page="logs"><svg><use href="#terminal"/></svg>Журнал</button>
   </nav>
@@ -179,6 +180,31 @@
   </section>
   <datalist id="text-channels"></datalist><datalist id="voice-channels"></datalist>
   <datalist id="categories"></datalist><datalist id="guild-roles"></datalist>
+  <section id="conflicts" class="page" hidden>
+    <div class="eyebrow">CONFLICTS</div><h1>Конфликты</h1>
+    <p class="subtitle">Настрой публикацию конфликтов и создание голосовых каналов по скриншоту.</p>
+    <form id="conflict-form">
+      <div class="box"><h2>Канал и права</h2>
+        <label class="check-label"><input type="checkbox" name="enabled"> Обрабатывать сообщения</label>
+        <label>ID текстового канала конфликтов<input name="channel" inputmode="numeric" required></label>
+        <label>ID категории для войсов<input name="category" list="conflict-categories" inputmode="numeric" placeholder="Выбери категорию или введи ID"></label>
+        <datalist id="conflict-categories"></datalist>
+        <label>ID роли @time<input name="time_role" inputmode="numeric" placeholder="Необязательно, по умолчанию роль time или текст @time"></label>
+        <label>ID роли для упоминания перед эмбедом<input name="mention_role" inputmode="numeric"></label>
+        <p class="hint">Говорить смогут роли лидера, офицеров и софтеров из оформления состава. Остальным разрешено слушать.</p>
+      </div>
+      <div class="box"><h2>Публикация</h2>
+        <label>Шаблон имени войса<input name="voice_template" maxlength="100" required></label>
+        <p class="hint">{name} — название объекта, {format} — например 12x12, {icon} — значок атаки или защиты.</p>
+        <label>Если тип не распознан<select name="default_type"><option value="attack">⚔️ Атака</option><option value="defense">🛡️ Защита</option></select></label>
+        <label>Часовой пояс для времени на скриншоте<input name="timezone" required></label>
+        <label class="check-label"><input type="checkbox" name="delete_source"> Удалять исходное сообщение после публикации</label>
+        <label class="check-label"><input type="checkbox" name="attach_screenshot"> Прикладывать исходный скриншот</label>
+        <p class="hint">Отправь @time и скриншот. Можно указать тип вручную, например @time 15 | Арт галерея | 12x12 | защита. Число означает минуты до конфликта.</p>
+      </div>
+      <button class="primary" type="submit">Сохранить настройки конфликтов</button>
+    </form>
+  </section>
   <section id="config" class="page" hidden>
     <div class="eyebrow">CONFIGURATION</div><h1>Настройки</h1>
     <p class="subtitle">Изменения применяются при следующем запуске бота.</p>

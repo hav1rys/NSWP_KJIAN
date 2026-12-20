@@ -7,14 +7,16 @@
   "scripts": {
     "start": "node index.js",
     "test": "node smoke-test.js",
-    "check": "node --check index.js && node --check discord-auth.js && node --check bot.js && node --check store.js && node --check extensions.js && node --check voice-controls.js && node --check feature-defaults.js && node --check checks.js && node --check roster.js && node --check roster-groups.js && node --check roster-layout.js && node --check static/panel.js && node --check static/editor.js && node --check static/roster.js && node --check static/layout.js"
+    "check": "node --check index.js && node --check discord-auth.js && node --check bot.js && node --check store.js && node --check extensions.js && node --check voice-controls.js && node --check conflicts.js && node --check conflict-parser.js && node --check feature-defaults.js && node --check checks.js && node --check roster.js && node --check roster-groups.js && node --check roster-layout.js && node --check static/panel.js && node --check static/editor.js && node --check static/roster.js && node --check static/layout.js && node --check static/conflicts.js"
   },
   "engines": { "node": ">=20.0.0" },
   "dependencies": {
+    "@tesseract.js-data/rus": "^1.0.0",
     "discord.js": "^14.19.0",
     "dotenv": "^16.5.0",
     "express": "^5.1.0",
     "express-session": "^1.18.1",
-    "sql.js": "^1.13.0"
+    "sql.js": "^1.13.0",
+    "tesseract.js": "^6.0.1"
   }
 }

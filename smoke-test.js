@@ -4,6 +4,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { rosterGroups, softwareRoleIds, admissionRoles } from './roster-groups.js';
+import { parseConflict, formatFrom } from './conflict-parser.js';
+
+const now = Date.parse('2026-12-20T12:00:00Z');
+const manual = parseConflict('@time 15 | Арт галерея | 12x12', '', 'Europe/Moscow', now);
+assert.equal(manual.complete, true);
+assert.equal(manual.at, now + 15 * 60000);
+assert.equal(manual.format.a + manual.format.b, 24);
+assert.equal(parseConflict('@time', 'Бизнес: Арт галерея\n8х8\nНачало: 16:30', 'Europe/Moscow', now).at,
+  Date.parse('2026-12-20T13:30:00Z'));
+assert.equal(parseConflict('@time', 'Название: Арт галерея\n12 на 12\nЧерез 20 минут', 'Europe/Moscow', now).complete, true);
+assert.equal(parseConflict('@time', 'непонятно', 'Europe/Moscow', now).complete, false);
+assert.equal(formatFrom('0x12'), null);
+assert.equal(parseConflict('@time 15 | Арт галерея | 12x12 | защита', '', 'Europe/Moscow', now).type, 'defense');
+assert.equal(parseConflict('@time', 'Атака\nБизнес: Арт галерея\n12x12\nЧерез 20 минут', 'Europe/Moscow', now).type, 'attack');
 
 const groupLayout = { leader_roles: ['leader'], officer_roles: ['officer'], software_roles: ['cheater'] };
 assert.deepEqual(rosterGroups({ form_id: 'player', values: {} }, new Set(['officer', 'cheater']), groupLayout),

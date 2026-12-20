@@ -49,7 +49,7 @@ document.querySelectorAll('[data-page]').forEach(el => {
   el.addEventListener('click', () => { if (el.dataset.page !== page) location.assign('/panel/' + el.dataset.page); });
 });
 const titles = { overview: 'Обзор', forms: 'Заявки в клан', voices: 'Голосовые каналы',
-  roster: 'Участники клана', config: 'Настройки', logs: 'Журнал' };
+  roster: 'Участники клана', conflicts: 'Конфликты', config: 'Настройки', logs: 'Журнал' };
 setText('#crumb', titles[page]);
 $('#logout').onclick = async () => {
   try { await api('/logout', {}); location.assign('/login'); } catch (error) { toast(error.message); }

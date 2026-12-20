@@ -141,14 +141,14 @@ app.post('/logout', (req, res) => {
 });
 const html = readFileSync(resolve(root, 'templates/index.html'), 'utf8')
   .replaceAll("{{ url_for('static', filename='panel.css') }}", '/static/panel.css');
-const pages = ['overview', 'forms', 'voices', 'roster', 'config', 'logs'];
+const pages = ['overview', 'forms', 'voices', 'roster', 'conflicts', 'config', 'logs'];
 app.get('/', (_req, res) => res.redirect('/panel/overview'));
 app.get('/panel/:page', (req, res) => {
   const page = req.params.page;
   if (!pages.includes(page)) return res.sendStatus(404);
   const scripts = ['panel', ...(['forms', 'voices'].includes(page) ? ['editor'] : []),
-    ...(page === 'roster' ? ['roster', 'layout'] : [])];
-  const body = html.replace(/<section id="(overview|forms|voices|roster|config|logs)" class="page"[^>]*>[\s\S]*?<\/section>/g,
+    ...(page === 'roster' ? ['roster', 'layout'] : []), ...(page === 'conflicts' ? ['conflicts'] : [])];
+  const body = html.replace(/<section id="(overview|forms|voices|roster|conflicts|config|logs)" class="page"[^>]*>[\s\S]*?<\/section>/g,
     (section, id) => id === page ? section.replace(' class="page" hidden', ' class="page"') : '')
     .replace('{{ page }}', page).replace('{{ csrf }}', req.session.csrf)
     .replace('{{ page_scripts }}', scripts.map(name => '<script src="/static/' + name + '.js"></script>').join(''));
@@ -176,6 +176,27 @@ app.post('/api/config', (req, res) => {
 });
 const snowflake = value => typeof value === 'string' && /^\d{17,20}$/.test(value) && BigInt(value) < 2n ** 64n;
 const idList = value => Array.isArray(value) && value.length <= 50 && value.every(snowflake);
+app.get('/api/conflicts', (_req, res) => res.json(config().conflict_settings));
+app.post('/api/conflicts', (req, res) => {
+  const d = req.body || {};
+  const channel = String(d.channel || '').trim(), category = String(d.category || '').trim();
+  const time_role = String(d.time_role || '').trim(), timezone = String(d.timezone || '').trim();
+  const voice_template = String(d.voice_template || '').trim();
+  const mention_role = String(d.mention_role || '').trim(), default_type = d.default_type;
+  try { new Intl.DateTimeFormat('en-GB', { timeZone: timezone }).format(); }
+  catch { return res.status(400).json({ error: 'Укажи корректный часовой пояс, например Europe/Moscow.' }); }
+  if (typeof d.enabled !== 'boolean' || typeof d.delete_source !== 'boolean' || !snowflake(channel) ||
+      (category && !snowflake(category)) || (time_role && !snowflake(time_role)) ||
+      (mention_role && !snowflake(mention_role)) || !['attack', 'defense'].includes(default_type) ||
+      typeof d.attach_screenshot !== 'boolean' ||
+      !voice_template || voice_template.length > 100 || !timezone) {
+    return res.status(400).json({ error: 'Проверь ID и шаблон названия.' });
+  }
+  saveConfig({ ...config(), conflict_settings: { enabled: d.enabled, channel, category, time_role,
+    timezone, voice_template, delete_source: d.delete_source, mention_role, default_type,
+    attach_screenshot: d.attach_screenshot } });
+  res.json({ ok: true });
+});
 const rosterRoute = fn => async (req, res) => {
   try { res.json(await fn(req)); }
   catch (e) { res.status(400).json({ error: e.message || 'Ошибка управления участниками.' }); }

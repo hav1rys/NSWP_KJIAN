@@ -1,5 +1,5 @@
 import {
-  Client, GatewayIntentBits, Events, ChannelType, PermissionFlagsBits,
+  Client, GatewayIntentBits, Events, ChannelType, PermissionFlagsBits, Partials,
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder,
   TextInputStyle, EmbedBuilder, SlashCommandBuilder, REST, Routes, escapeMarkdown, StringSelectMenuBuilder
 } from 'discord.js';
@@ -10,6 +10,7 @@ import { createPersonalVoice, voiceControl, voiceControlSubmit, voiceControlSele
 import { canReview, canManageClan, submissionError, fieldError } from './checks.js';
 import { saveMember, rosterChanged, listRoster, excludeMember, discordRolesChanged, scheduleClanRoleSync } from './roster.js';
 import { clanManagedRoles, admissionRoles } from './roster-groups.js';
+import { handleConflict, stopConflictWorker } from './conflicts.js';
 
 let client = null;
 let generation = 0;
@@ -383,7 +384,9 @@ export async function startBot() {
   const secret = token();
   if (!secret) throw new Error('Укажи DISCORD_TOKEN.');
   const cfg = config();
-  const current = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildVoiceStates] });
+  const current = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
+    partials: [Partials.Message, Partials.Channel] });
   client = current;
   const gen = ++generation;
   current.once(Events.ClientReady, async ready => {
@@ -465,6 +468,14 @@ export async function startBot() {
       else if (!i.replied) await i.reply(reply).catch(() => {});
     }
   });
+  current.on(Events.MessageCreate, message => {
+    try { handleConflict(message, log); } catch (error) { log('Конфликт: ' + error.message); }
+  });
+  current.on(Events.MessageUpdate, async (_before, after) => {
+    if (!after.guild || after.channelId !== config().conflict_settings.channel) return;
+    try { handleConflict(after.partial ? await after.fetch() : after, log); }
+    catch (error) { log('Изменение конфликта: ' + error.message); }
+  });
   current.on(Events.VoiceStateUpdate, (before, after) => {
     const id = after.guild.id;
     const next = (voiceQueues.get(id) || Promise.resolve())
@@ -497,5 +508,5 @@ export async function stopBot() {
   ++generation;
   const current = client;
   client = null;
-  if (current) { await current.destroy(); log('Бот остановлен.'); }
+  if (current) { await current.destroy(); await stopConflictWorker(); log('Бот остановлен.'); }
 }

@@ -80,6 +80,19 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS roster_resets (
     guild TEXT PRIMARY KEY, snapshot TEXT NOT NULL, created_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS conflict_posts (
+    source TEXT PRIMARY KEY, guild TEXT NOT NULL, voice TEXT, announcement TEXT
+  );
+  CREATE TABLE IF NOT EXISTS business_events (
+    source TEXT PRIMARY KEY, guild TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, result TEXT
+  );
+  CREATE TABLE IF NOT EXISTS clan_businesses (
+    guild TEXT NOT NULL, name_key TEXT NOT NULL, name TEXT NOT NULL, tier TEXT NOT NULL,
+    PRIMARY KEY (guild,name_key)
+  );
+  CREATE TABLE IF NOT EXISTS business_summaries (
+    guild TEXT PRIMARY KEY, channel TEXT NOT NULL, message TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS roster_publications (
     channel INTEGER NOT NULL, position INTEGER NOT NULL, message INTEGER NOT NULL,
     PRIMARY KEY (channel,position)
