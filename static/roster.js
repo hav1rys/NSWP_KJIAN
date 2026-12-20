@@ -47,17 +47,32 @@
     if (!data) return;
     const root = $('roster-list'), q = $('roster-filter').value.toLowerCase();
     root.replaceChildren();
-    const rows = data.members.filter(m => [m.id, ...Object.values(m.values)].some(v => String(v).toLowerCase().includes(q)));
-    root.append(el('p', 'Найдено ' + rows.length, 'hint'));
-    for (const m of rows.slice(0, limit)) {
-      const card = el('div', undefined, 'roster-row');
-      const info = el('div');
-      info.append(el('strong', m.values.name || m.values.nick || m.id),
-        el('p', (data.forms.find(f => f.id === m.form_id)?.label || m.form_id) + ' · ' + m.id, 'hint'));
-      card.append(info, button('Настроить', () => open(m.id))); root.append(card);
+    const rows = data.members.filter(m => [m.id, m.discord_name, ...Object.values(m.values),
+      ...(m.discord_roles || []).map(r => r.name)].some(v => String(v || '').toLowerCase().includes(q)));
+    root.append(el('p', 'Найдено уникальных участников ' + rows.length, 'hint'));
+    for (const [group, title] of [
+      ['leader', data.layout.leader_title], ['officer', data.layout.officer_title],
+      ['member', data.layout.member_title], ['software', data.layout.software_title],
+      ['missing', 'Нет на сервере']
+    ]) {
+      const members = rows.filter(m => m.groups.includes(group));
+      if (!members.length) continue;
+      const section = el('details', undefined, 'roster-group'); section.open = true;
+      section.append(el('summary', title + ' · ' + members.length));
+      for (const m of members.slice(0, limit)) {
+        const card = el('div', undefined, 'roster-row'), info = el('div');
+        info.append(el('strong', m.values.name || m.discord_name || m.values.nick || m.id),
+          el('p', (m.values.nick ? m.values.nick + ' · ' : '') + m.id, 'hint'));
+        const badges = el('div', undefined, 'role-chips');
+        for (const r of m.discord_roles || []) badges.append(el('span', r.name, 'role-chip'));
+        if (!badges.childNodes.length) badges.append(el('span', 'Нет ролей Discord', 'hint'));
+        info.append(badges);
+        card.append(info, button('Настроить', () => open(m.id))); section.append(card);
+      }
+      if (members.length > limit) section.append(button('Показать ещё', () => { limit += 100; renderList(); }));
+      root.append(section);
     }
     if (!rows.length) root.append(el('p', 'Участников пока нет. Найди человека в Discord или используй импорт.', 'hint'));
-    if (rows.length > limit) root.append(button('Показать ещё', () => { limit += 100; renderList(); }));
   }
   async function open(id) {
     try {
@@ -72,7 +87,8 @@
       editing.rank = profile.stored?.values?.__rank || (profile.stored
         ? (data.layout.leader_roles.some(id => profile.roles.includes(id)) ? 'leader'
           : data.layout.officer_roles.some(id => profile.roles.includes(id)) ? 'officer'
-          : profile.stored.form_id === 'software' ? 'software' : 'member') : addMode);
+          : data.layout.software_roles.some(id => profile.roles.includes(id)) ||
+            profile.stored.form_id === 'software' ? 'software' : 'member') : addMode);
       if (!profile.stored && addMode === 'software') editing.formId = data.forms.find(f => f.id === 'software')?.id || editing.formId;
       editing.values.__rank = editing.rank;
       editing.roles = data.roles.filter(r => profile.roles.includes(r.id) &&
@@ -169,6 +185,9 @@
     }
   });
   $('roster-filter').oninput = () => { limit = 100; renderList(); };
+  $('refresh-roster').onclick = async () => {
+    try { await load(); toast('Роли и группы обновлены.'); } catch (e) { toast(e.message); }
+  };
   function startAdd(mode) {
     addMode = mode;
     $('add-by-id').hidden = false;

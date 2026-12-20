@@ -4,8 +4,9 @@ import {
   TextInputStyle, EmbedBuilder, SlashCommandBuilder, REST, Routes, escapeMarkdown
 } from 'discord.js';
 import { config, saveConfig, token, one, all, run } from './store.js';
-import { formPanel, formModal, customEmbed, submitForm, voiceHub, createPersonalVoice,
-  voiceControl, voiceControlSubmit } from './extensions.js';
+import { formPanel, formModal, customEmbed, submitForm, voiceHub } from './extensions.js';
+import { createPersonalVoice, voiceControl, voiceControlSubmit, voiceControlSelect,
+  forgetVoicePanel, upgradeVoiceChannel, VoiceControlError } from './voice-controls.js';
 import { canReview, canManageClan, submissionError, fieldError } from './checks.js';
 import { saveMember, rosterChanged, listRoster, excludeMember } from './roster.js';
 
@@ -237,10 +238,14 @@ async function voiceUpdate(before, after, cfg) {
   }
   if (before.channelId && one('SELECT channel FROM voices WHERE channel=?', before.channelId)) {
     const channel = guild.channels.cache.get(before.channelId);
-    if (!channel) run('DELETE FROM voices WHERE channel=?', before.channelId);
+    if (!channel) {
+      run('DELETE FROM voices WHERE channel=?', before.channelId);
+      forgetVoicePanel(before.channelId);
+    }
     else if (!channel.members.size) {
       await channel.delete('Пустой временный войс');
       run('DELETE FROM voices WHERE channel=?', before.channelId);
+      forgetVoicePanel(before.channelId);
     }
   }
 }
@@ -322,15 +327,22 @@ export async function startBot() {
       const route = cfg.guild_id ? Routes.applicationGuildCommands(ready.user.id, cfg.guild_id) : Routes.applicationCommands(ready.user.id);
       await rest.put(route, { body: [command.toJSON(), add.toJSON()] });
       log('Команда /setup зарегистрирована.');
-      for (const row of all('SELECT channel,guild FROM voices')) {
+      for (const row of all('SELECT channel,guild,owner FROM voices')) {
         const guild = ready.guilds.cache.get(row.guild);
         if (!guild) continue;
         const ch = guild.channels.cache.get(row.channel);
-        if (!ch) run('DELETE FROM voices WHERE channel=?', row.channel);
+        if (!ch) {
+          run('DELETE FROM voices WHERE channel=?', row.channel);
+          forgetVoicePanel(row.channel);
+        }
         else if (!ch.members.size) {
-          await ch.delete('Пустой временный войс').then(() => run('DELETE FROM voices WHERE channel=?', row.channel))
+          await ch.delete('Пустой временный войс').then(() => {
+            run('DELETE FROM voices WHERE channel=?', row.channel);
+            forgetVoicePanel(row.channel);
+          })
             .catch(error => log(error.message));
         }
+        else await upgradeVoiceChannel(ch, row.owner).catch(error => log('Права войса: ' + error.message));
       }
     } catch (error) { log('Ошибка настройки Discord: ' + error.message); }
   });
@@ -353,6 +365,7 @@ export async function startBot() {
         else await submitForm(i, form, reviewButtons());
       }
       else if (i.isButton() && i.customId.startsWith('vc:')) await voiceControl(i);
+      else if ((i.isStringSelectMenu() || i.isUserSelectMenu()) && i.customId.startsWith('vc:')) await voiceControlSelect(i);
       else if (i.isModalSubmit() && i.customId.startsWith('vcform:')) await voiceControlSubmit(i);
       else if (i.isButton() && ['clan:player', 'clan:software'].includes(i.customId)) {
         await i.showModal(modal(i.customId.split(':')[1]));
@@ -363,7 +376,7 @@ export async function startBot() {
       }
     } catch (error) {
       log('Ошибка взаимодействия: ' + error.message);
-      const reply = { content: 'Ошибка. Проверь журнал и права бота.', ephemeral: true };
+      const reply = { content: error instanceof VoiceControlError ? error.message : 'Ошибка. Проверь журнал и права бота.', ephemeral: true };
       if (i.deferred) await i.editReply({ content: reply.content }).catch(() => {});
       else if (!i.replied) await i.reply(reply).catch(() => {});
     }

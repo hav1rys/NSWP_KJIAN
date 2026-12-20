@@ -105,6 +105,8 @@
       <label>Цвет эмбеда<input id="layout-color" type="color"></label>
       <label>Роли лидера<select id="leader-roles" multiple size="4"></select></label>
       <label>Роли офицеров<select id="officer-roles" multiple size="5"></select></label>
+      <label>Роли софтеров<select id="software-roles" multiple size="5"></select></label>
+      <p class="hint">Софтеры отображаются отдельной группой. Лидер или офицер с такой ролью остаётся в своей группе и также отображается среди софтеров.</p>
       <label>Заголовок лидера<input id="leader-title" maxlength="100"></label>
       <label>Заголовок офицеров<input id="officer-title" maxlength="100"></label>
       <label>Заголовок остальных участников<input id="member-title" maxlength="100"></label>
@@ -123,7 +125,9 @@
     </div>
     <div class="box">
       <h2>Список участников</h2>
-      <label>Поиск в списке<input id="roster-filter" placeholder="Имя, ник или ID"></label>
+      <p class="hint">Группы определяются по ролям Discord и настройкам оформления состава. Один человек может быть офицером и софтером одновременно.</p>
+      <label>Поиск в списке<input id="roster-filter" placeholder="Имя, ник, ID или роль"></label>
+      <button class="secondary" id="refresh-roster">Обновить роли</button>
       <div id="roster-list"></div>
     </div>
     <div class="box">

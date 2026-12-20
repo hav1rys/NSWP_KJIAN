@@ -102,6 +102,10 @@ hr{border:0;border-top:1px solid var(--border);margin:20px 0}
 .role-options{max-height:220px;overflow:auto;padding:6px 0}
 .roster-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--border)}
 .roster-row .hint{margin:2px 0}
+.roster-row>div{min-width:0;overflow-wrap:anywhere}
+.roster-group{border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin:12px 0}
+.roster-group summary{cursor:pointer;font-weight:650;color:#d4c7ff}
+.roster-group .role-chips{margin:6px 0 0}
 .embed-preview{margin-top:14px}
 .embed-preview pre{border:0;background:transparent;padding:0;min-height:0;margin:6px 0 0;font:14px/1.5 "Segoe UI",system-ui,sans-serif}
 .embed-fields{display:flex;flex-wrap:wrap;gap:14px;margin-top:8px}

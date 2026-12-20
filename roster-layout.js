@@ -2,6 +2,7 @@ import { EmbedBuilder, ChannelType, escapeMarkdown, ActionRowBuilder, ButtonBuil
 import { config, saveConfig, one, all, run } from './store.js';
 import { targetGuild } from './bot.js';
 import { listRoster } from './roster.js';
+import { softwareRoleIds, rosterGroups } from './roster-groups.js';
 
 export function layout() {
   const c = config();
@@ -9,7 +10,8 @@ export function layout() {
     channel: c.members_channel, title: 'Состав клана:', color: '#7861e9',
     leader_title: 'Лидер', officer_title: 'Офицеры', member_title: 'Участники',
     software_title: 'Софтеры', responsibility_title: 'Ответственные лица',
-    leader_roles: [], officer_roles: [], responsibilities: [], ...c.roster_layout
+    leader_roles: [], officer_roles: [],
+    responsibilities: [], ...c.roster_layout, software_roles: softwareRoleIds(c)
   };
 }
 export function saveLayout(value) { saveConfig({ ...config(), roster_layout: value }); }
@@ -44,11 +46,10 @@ export async function renderLayout() {
     for (const item of members) {
       if (!item) continue;
       const { r, member } = item;
-      const explicit = ['leader', 'officer', 'member', 'software'].indexOf(r.values.__rank);
-      const rank = l.leader_roles.some(id => member.roles.cache.has(id)) ? 0
-        : l.officer_roles.some(id => member.roles.cache.has(id)) ? 1
-        : explicit >= 0 ? explicit : r.form_id === 'software' ? 3 : 2;
-      groups[rank].push({ id: r.id, uid: r.values.uid || '' });
+      const entry = { id: r.id, uid: r.values.uid || '' };
+      for (const group of rosterGroups(r, new Set(member.roles.cache.keys()), l)) {
+        groups[['leader', 'officer', 'member', 'software'].indexOf(group)].push(entry);
+      }
     }
   }
   const c = color(l), embeds = [{ title: l.title, color: c }];

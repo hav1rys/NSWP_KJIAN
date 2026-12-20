@@ -1,5 +1,6 @@
 import { config, one, all, run, batch } from './store.js';
 import { targetGuild } from './bot.js';
+import { rosterGroups } from './roster-groups.js';
 
 const guild = () => targetGuild(config().guild_id);
 const insert = 'INSERT OR REPLACE INTO clan_roster (guild,user,form_id,profile,managed_roles,updated_at) VALUES (?,?,?,?,?,?)';
@@ -22,6 +23,25 @@ export function listRoster() {
     entries.set(r.user, { id: r.user, form_id: r.form_id || r.kind, values, managed_roles: [], updated_at: '' });
   }
   return [...entries.values()].filter(r => r.form_id !== '__hidden__');
+}
+export async function rosterWithRoles(layout) {
+  const g = guild(), entries = listRoster(), result = [];
+  for (let offset = 0; offset < entries.length; offset += 5) {
+    const batch = await Promise.all(entries.slice(offset, offset + 5).map(async entry => {
+      try {
+        const member = await g.members.fetch({ user: entry.id, force: true });
+        const roles = [...member.roles.cache.values()].filter(r => r.id !== g.id)
+          .sort((a, b) => b.position - a.position).map(r => ({ id: r.id, name: r.name }));
+        return { ...entry, discord_name: member.displayName, discord_roles: roles,
+          groups: rosterGroups(entry, new Set(roles.map(r => r.id)), layout) };
+      } catch (error) {
+        if (error.code === 10007) return { ...entry, discord_roles: [], groups: ['missing'] };
+        throw error;
+      }
+    }));
+    result.push(...batch);
+  }
+  return result;
 }
 export async function rosterOptions() {
   const g = guild();

@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { root, config, saveConfig, token, saveToken } from './store.js';
 import { startBot, stopBot, botStatus, getLog, log, resources, publishForms, createLobby } from './bot.js';
 import { checksConfig, normalizeRule } from './checks.js';
-import { listRoster, rosterOptions, searchMembers, memberProfile, saveMember, importMembers, removeRoster, excludeMember, onRosterChanged } from './roster.js';
+import { rosterWithRoles, rosterOptions, searchMembers, memberProfile, saveMember, importMembers, removeRoster, excludeMember, onRosterChanged } from './roster.js';
 import { layout, saveLayout, renderLayout, publishLayout, scheduleLayoutUpdate } from './roster-layout.js';
 onRosterChanged(scheduleLayoutUpdate);
 
@@ -117,19 +117,24 @@ app.post('/api/roster/layout', rosterRoute(async req => {
   const titles = ['title', 'leader_title', 'officer_title', 'member_title', 'software_title', 'responsibility_title'];
   if (!snowflake(d.channel) || !/^#[0-9a-f]{6}$/i.test(d.color || '') ||
       titles.some(k => !shortText(d[k], 100)) || !idList(d.leader_roles) || !idList(d.officer_roles) ||
+      !idList(d.software_roles ?? layout().software_roles) ||
       !Array.isArray(d.responsibilities) || d.responsibilities.length > 30 ||
       d.responsibilities.some(r => !r || typeof r.title !== 'string' || r.title.length > 100 || !shortText(r.text, 1500))) {
     throw new Error('Проверь заголовки, канал и ответственных.');
   }
   const result = { channel: d.channel, color: d.color, leader_roles: [...new Set(d.leader_roles)],
-    officer_roles: [...new Set(d.officer_roles)], responsibilities: d.responsibilities.map(r =>
+    officer_roles: [...new Set(d.officer_roles)],
+    software_roles: [...new Set(d.software_roles ?? layout().software_roles)], responsibilities: d.responsibilities.map(r =>
       ({ title: r.title.trim(), text: r.text.trim() })) };
   for (const k of titles) result[k] = d[k].trim();
   saveLayout(result); return { ok: true };
 }));
 app.post('/api/roster/preview', rosterRoute(async () => ({ embeds: await renderLayout() })));
 app.post('/api/roster/publish', rosterRoute(async () => publishLayout()));
-app.get('/api/roster', rosterRoute(async () => ({ members: listRoster(), ...await rosterOptions(), layout: layout() })));
+app.get('/api/roster', rosterRoute(async () => {
+  const currentLayout = layout();
+  return { members: await rosterWithRoles(currentLayout), ...await rosterOptions(), layout: currentLayout };
+}));
 app.get('/api/roster/search', rosterRoute(async req => {
   const q = String(req.query.q || '').trim();
   if (q.length < 2 || q.length > 100) throw new Error('Введи имя или ID участника.');

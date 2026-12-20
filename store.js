@@ -60,6 +60,9 @@ db.exec(`
     message INTEGER, PRIMARY KEY (guild,user)
   );
   CREATE TABLE IF NOT EXISTS voices (channel INTEGER PRIMARY KEY, guild INTEGER NOT NULL, owner INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS voice_panels (channel TEXT PRIMARY KEY, message TEXT, lock_state TEXT);
+  CREATE TABLE IF NOT EXISTS voice_bans (channel TEXT NOT NULL, user TEXT NOT NULL, previous TEXT NOT NULL,
+    PRIMARY KEY (channel,user));
   CREATE TABLE IF NOT EXISTS settings (guild INTEGER PRIMARY KEY, lobby INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS form_details (
     application INTEGER PRIMARY KEY, form_id TEXT NOT NULL, title TEXT NOT NULL, answers TEXT NOT NULL

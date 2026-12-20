@@ -3,6 +3,14 @@ import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
+import { rosterGroups, softwareRoleIds } from './roster-groups.js';
+
+const groupLayout = { leader_roles: ['leader'], officer_roles: ['officer'], software_roles: ['cheater'] };
+assert.deepEqual(rosterGroups({ form_id: 'player', values: {} }, new Set(['officer', 'cheater']), groupLayout),
+  ['officer', 'software']);
+assert.deepEqual(rosterGroups({ form_id: 'player', values: {} }, new Set(['cheater']), groupLayout), ['software']);
+assert.deepEqual(rosterGroups({ form_id: 'player', values: {} }, new Set([]), groupLayout), ['member']);
+assert.ok(softwareRoleIds({ forms: [] }).includes('1583109520174088313'));
 
 const dir = mkdtempSync(join(tmpdir(), 'clan-control-test-'));
 process.env.DATA_DIR = dir;

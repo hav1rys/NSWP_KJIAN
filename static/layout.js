@@ -55,9 +55,11 @@
     fill($('layout-channel'), resources.channels.filter(c => c.type === 0).map(c => [c.id, c.name]), [state.channel]);
     fill($('leader-roles'), resources.roles.map(r => [r.id, r.name]), state.leader_roles);
     fill($('officer-roles'), resources.roles.map(r => [r.id, r.name]), state.officer_roles);
+    fill($('software-roles'), resources.roles.map(r => [r.id, r.name]), state.software_roles);
     $('layout-channel').onchange = e => { state.channel = e.target.value; };
     $('leader-roles').onchange = e => { state.leader_roles = [...e.target.selectedOptions].map(o => o.value); };
     $('officer-roles').onchange = e => { state.officer_roles = [...e.target.selectedOptions].map(o => o.value); };
+    $('software-roles').onchange = e => { state.software_roles = [...e.target.selectedOptions].map(o => o.value); };
     for (const [id, key] of Object.entries({
       'layout-title':'title', 'layout-color':'color', 'leader-title':'leader_title',
       'officer-title':'officer_title', 'member-title':'member_title', 'software-title':'software_title',
