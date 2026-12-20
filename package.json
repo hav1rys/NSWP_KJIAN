@@ -6,13 +6,15 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
+    "test": "node smoke-test.js",
     "check": "node --check index.js && node --check bot.js && node --check store.js && node --check static/panel.js"
   },
-  "engines": { "node": ">=22.13.0" },
+  "engines": { "node": ">=20.0.0" },
   "dependencies": {
     "discord.js": "^14.19.0",
     "dotenv": "^16.5.0",
     "express": "^5.1.0",
-    "express-session": "^1.18.1"
+    "express-session": "^1.18.1",
+    "sql.js": "^1.13.0"
   }
 }
