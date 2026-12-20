@@ -5,6 +5,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { features } from './feature-defaults.js';
+import { businessCatalog } from './business-values.js';
 
 const require = createRequire(import.meta.url);
 export const root = dirname(fileURLToPath(import.meta.url));
@@ -93,11 +94,22 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS business_summaries (
     guild TEXT PRIMARY KEY, channel TEXT NOT NULL, message TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS user_timezones (
+    user TEXT PRIMARY KEY, timezone TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS business_catalog (
+    name TEXT PRIMARY KEY, tier TEXT NOT NULL, city TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS roster_publications (
     channel INTEGER NOT NULL, position INTEGER NOT NULL, message INTEGER NOT NULL,
     PRIMARY KEY (channel,position)
   );
 `);
+for (const item of businessCatalog) {
+  db.run('INSERT OR IGNORE INTO business_catalog (name,tier,city) VALUES (?,?,?)', [item.name, item.tier, item.city]);
+}
+db.run("UPDATE business_catalog SET city='Санни-Бич' WHERE city='Sunny Beach'");
+db.run("UPDATE business_catalog SET city='Даунтаун' WHERE city='Downtown'");
 function persist() {
   writeFile('clan.sqlite3', db.export());
 }

@@ -12,6 +12,7 @@ import { saveMember, rosterChanged, listRoster, excludeMember, discordRolesChang
 import { clanManagedRoles, admissionRoles } from './roster-groups.js';
 import { handleConflict, stopConflictWorker } from './conflicts.js';
 import { resolveBusiness } from './business-ledger.js';
+import { conflictCommands, conflictAutocomplete, handleConflictCommand } from './conflict-commands.js';
 
 let client = null;
 let generation = 0;
@@ -411,8 +412,8 @@ export async function startBot() {
         .addStringOption(o => o.setName('uid').setDescription('Игровой UID').setMaxLength(80));
       const rest = new REST({ version: '10' }).setToken(secret);
       const route = cfg.guild_id ? Routes.applicationGuildCommands(ready.user.id, cfg.guild_id) : Routes.applicationCommands(ready.user.id);
-      await rest.put(route, { body: [command.toJSON(), add.toJSON()] });
-      log('Команда /setup зарегистрирована.');
+      await rest.put(route, { body: [command, add, ...conflictCommands()].map(c => c.toJSON()) });
+      log('Команды /setup, /clan-add, /конфликты и /часовой-пояс зарегистрированы.');
       for (const row of all('SELECT channel,guild,owner FROM voices')) {
         const guild = ready.guilds.cache.get(row.guild);
         if (!guild) continue;
@@ -435,8 +436,13 @@ export async function startBot() {
   current.on(Events.InteractionCreate, async i => {
     if (!i.guild || (cfg.guild_id && i.guildId !== cfg.guild_id)) return;
     try {
+      if (i.isAutocomplete()) {
+        await conflictAutocomplete(i).catch(error => { log('Автодополнение: ' + error.message); return i.respond([]).catch(() => {}); });
+        return;
+      }
       const live = config();
-      if (i.isButton() && i.customId.startsWith('business:')) await resolveBusiness(i);
+      if (i.isChatInputCommand() && ['конфликты', 'часовой-пояс'].includes(i.commandName)) await handleConflictCommand(i);
+      else if (i.isButton() && i.customId.startsWith('business:')) await resolveBusiness(i);
       else if (i.isChatInputCommand() && i.commandName === 'setup') await setup(i, live);
       else if (i.isChatInputCommand() && i.commandName === 'clan-add') await addClanMember(i, live);
       else if (i.isButton() && i.customId.startsWith('clanmanage:')) await rosterButton(i);

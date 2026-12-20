@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { root, config, saveConfig, token, saveToken } from './store.js';
 import { startBot, stopBot, botStatus, getLog, log, resources, publishForms, createLobby, targetGuild } from './bot.js';
-import { businesses, setBusiness, removeBusiness, publishBusinessSummary } from './business-ledger.js';
-import { businessKey, businessTier, tierKeys } from './business-values.js';
+import { businesses, setBusiness, removeBusiness, publishBusinessSummary, catalog, saveCatalogCities } from './business-ledger.js';
+import { businessKey, businessTier, businessCategories } from './business-values.js';
 import { checksConfig, normalizeRule } from './checks.js';
 import { rosterWithRoles, rosterOptions, searchMembers, memberProfile, saveMember, importMembers, removeRoster, excludeMember,
   clearRoster, restoreRoster, hasRosterBackup, onRosterChanged, onRosterLiveChange } from './roster.js';
@@ -184,7 +184,10 @@ const businessRoute = fn => async (req, res) => {
 };
 app.get('/api/businesses', businessRoute(async () => {
   const guild = targetGuild(config().guild_id);
-  return { rows: businesses(guild.id), settings: config().business_settings };
+  return { rows: businesses(guild.id), settings: config().business_settings, catalog: catalog() };
+}));
+app.post('/api/businesses/catalog', businessRoute(async req => {
+  saveCatalogCities(req.body?.items); return { ok: true };
 }));
 app.post('/api/businesses/settings', businessRoute(async req => {
   const { channel, values, stakes } = req.body || {};
@@ -196,7 +199,7 @@ app.post('/api/businesses/settings', businessRoute(async req => {
 app.post('/api/businesses/set', businessRoute(async req => {
   const guild = targetGuild(config().guild_id), name = String(req.body?.name || '').trim();
   const tier = req.body?.tier || businessTier(name);
-  if (!name || name.length > 70 || ![...tierKeys, 'unknown'].includes(tier)) throw new Error('Проверь название и категорию.');
+  if (!name || name.length > 70 || !businessCategories.includes(tier)) throw new Error('Проверь название и категорию.');
   const previous = String(req.body?.previous || '');
   if (previous && (previous.length > 100 || businessKey(previous) !== previous)) throw new Error('Некорректное название.');
   setBusiness(guild.id, name, tier, previous);

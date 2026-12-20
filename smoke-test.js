@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { rosterGroups, softwareRoleIds, admissionRoles } from './roster-groups.js';
 import { parseConflict, formatFrom } from './conflict-parser.js';
-import { businessKey, businessTier, applyResult, totals } from './business-values.js';
+import { businessKey, businessTier, applyResult, totals, businessCatalog, districtNames } from './business-values.js';
+assert.equal(districtNames.length, 10);
+assert.ok(districtNames.every(name => businessTier(name) === 'district'));
+assert.equal(new Set(businessCatalog.map(r => businessKey(r.name))).size, businessCatalog.length);
 
 assert.equal(businessTier('Арт-галерея'), 'high');
 assert.equal(businessTier('Кафе № 1'), 'low');
@@ -24,6 +27,12 @@ const manual = parseConflict('@time 15 | Арт галерея | 12x12', '', 'Eu
 assert.equal(manual.complete, true);
 assert.equal(manual.at, now + 15 * 60000);
 assert.equal(manual.format.a + manual.format.b, 24);
+assert.equal(parseConflict('@time 21:00 | Арт-галерея | 12x12 | атака', '', 'Europe/Moscow', now).at,
+  Date.parse('2026-12-20T18:00:00Z'));
+assert.equal(parseConflict('@time 21.12.2026 21:00 | Банк | 8x8 | защита', '', 'Europe/Moscow', now).at,
+  Date.parse('2026-12-21T18:00:00Z'));
+assert.equal(parseConflict('@time <t:1797789600:R> | Банк | 8x8', '', 'Europe/Moscow', now).at, 1797789600000);
+assert.equal(parseConflict('@time 25:99 | Банк | 8x8', '', 'Europe/Moscow', now).at, null);
 assert.equal(parseConflict('@time', 'Бизнес: Арт галерея\n8х8\nНачало: 16:30', 'Europe/Moscow', now).at,
   Date.parse('2026-12-20T13:30:00Z'));
 assert.equal(parseConflict('@time', 'Название: Арт галерея\n12 на 12\nЧерез 20 минут', 'Europe/Moscow', now).complete, true);
@@ -52,6 +61,12 @@ const dir = mkdtempSync(join(tmpdir(), 'clan-control-test-'));
 process.env.DATA_DIR = dir;
 try {
   const { one, run } = await import('./store.js');
+  const { parseUserTime, saveUserZone, userZone } = await import('./conflict-time.js');
+  saveUserZone('1571878562988826724', 'Europe/Amsterdam');
+  assert.equal(userZone('1571878562988826724'), 'Europe/Amsterdam');
+  assert.equal(parseUserTime('21:00', 'Europe/Moscow', now), Date.parse('2026-12-20T18:00:00Z'));
+  assert.equal(parseUserTime('21:00', 'Europe/Amsterdam', now), Date.parse('2026-12-20T20:00:00Z'));
+  assert.throws(() => parseUserTime('21:00', '', now));
   run('INSERT INTO voices (channel,guild,owner) VALUES (?,?,?)',
     '1571878562988826724', '1584190012226797609', '1571878562988826725');
   const row = one('SELECT * FROM voices WHERE channel=?', '1571878562988826724');

@@ -1,6 +1,6 @@
 import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { config, one, all, run, batch } from './store.js';
-import { businessKey, businessTier, applyResult, tierKeys, tierNames, totals } from './business-values.js';
+import { businessKey, businessTier, applyResult, tierKeys, tierNames, totals, businessCategories } from './business-values.js';
 
 const summaries = new Map(), resolving = new Set();
 export function decisionButtons(source, disabled = false) {
@@ -16,9 +16,16 @@ export function recordBusinessEvent(source, guild, name, kind, announcement) {
   ]);
 }
 export const businesses = guild => all('SELECT name_key,name,tier FROM clan_businesses WHERE guild=? ORDER BY tier,name', guild);
+export const catalog = () => all('SELECT name,tier,city FROM business_catalog ORDER BY tier,name');
+export function saveCatalogCities(items) {
+  const known = new Set(catalog().map(r => r.name));
+  if (!Array.isArray(items) || items.length > 100 || items.some(r => !r || !known.has(r.name) ||
+      !['', 'Санни-Бич', 'Даунтаун', 'Парксайд'].includes(r.city))) throw new Error('Проверь города объектов.');
+  batch(items.map(r => ['UPDATE business_catalog SET city=? WHERE name=?', r.city, r.name]));
+}
 export function setBusiness(guild, name, tier, previousKey = '') {
   const key = businessKey(name);
-  if (!key || ![...tierKeys, 'unknown'].includes(tier)) throw new Error('Проверь название и категорию.');
+  if (!key || !businessCategories.includes(tier)) throw new Error('Проверь название и категорию.');
   if (previousKey && previousKey !== key && one('SELECT name_key FROM clan_businesses WHERE guild=? AND name_key=?', guild, key)) {
     throw new Error('Объект с таким названием уже существует.');
   }
@@ -36,15 +43,19 @@ async function updateSummary(guild) {
   const channel = await guild.channels.fetch(settings.channel);
   if (!channel?.isTextBased() || !channel.messages) throw new Error('Канал бизнесов недоступен.');
   const rows = businesses(guild.id), sums = totals(rows, settings.values);
+  const cities = new Map(catalog().map(r => [businessKey(r.name), r.city]));
   const embed = new EmbedBuilder().setTitle('Бизнесы клана').setColor(0x7861e9)
     .setDescription('Итого за одну выплату **' + money(sums.reduce((n, r) => n + r.amount, 0)) + '**');
   for (let i = 0; i < tierKeys.length; i++) {
     const tier = tierKeys[i], sum = sums[i];
-    const names = rows.filter(r => r.tier === tier).map(r => r.name).join('\n');
+    const names = rows.filter(r => r.tier === tier).map(r => r.name + (cities.get(r.name_key) ? ' · ' + cities.get(r.name_key) : '')).join('\n');
     embed.addFields({ name: tierNames[i] + ' · ' + sum.count,
       value: ('Выплата за объект: ' + money(settings.values[i]) + '\nМинимальная ставка: ' + money(settings.stakes[i]) +
         '\nИтого: **' + money(sum.amount) + '**\n' + (names || '—')).slice(0, 1024) });
   }
+  const districts = rows.filter(r => r.tier === 'district');
+  if (districts.length) embed.addFields({ name: 'Районы · ' + districts.length,
+    value: districts.map(r => r.name).join('\n').slice(0, 1024) });
   const unknown = rows.filter(r => r.tier === 'unknown');
   if (unknown.length) embed.addFields({ name: 'Без категории · ' + unknown.length,
     value: unknown.map(r => r.name).join('\n').slice(0, 1024) });
@@ -77,7 +88,7 @@ export async function resolveBusiness(i) {
   }
   await i.deferReply({ ephemeral: true });
   const event = one('SELECT * FROM business_events WHERE source=? AND guild=?', source, i.guildId);
-  const post = one('SELECT announcement FROM conflict_posts WHERE source=? AND guild=?', source, i.guildId);
+  const post = one('SELECT announcement,voice FROM conflict_posts WHERE source=? AND guild=?', source, i.guildId);
   if (!event || post?.announcement !== i.message.id || !['win', 'loss'].includes(result)) {
     return i.editReply('Конфликт не найден.');
   }
@@ -94,12 +105,23 @@ export async function resolveBusiness(i) {
       batch(statements);
     }
     try {
-      await publishBusinessSummary(i.guild);
+      if (post.voice) {
+        let voice;
+        try { voice = await i.guild.channels.fetch(post.voice); }
+        catch (error) { if (error.code !== 10003) throw error; }
+        if (voice) await voice.delete('Конфликт завершён');
+        run('UPDATE conflict_posts SET voice=NULL WHERE source=?', source);
+      }
       const embed = EmbedBuilder.from(i.message.embeds[0]).setFooter({ text: result === 'win' ? 'Результат · Победа' : 'Результат · Поражение' });
-      await i.message.edit({ embeds: [embed], components: [i.message.components[0], decisionButtons(source, true)] });
-      await i.editReply('Результат сохранён, сводка бизнесов обновлена.');
+      await i.message.edit({ embeds: [embed], components: [] });
+      try {
+        await publishBusinessSummary(i.guild);
+        await i.editReply('Конфликт завершён, сводка бизнесов обновлена.');
+      } catch {
+        await i.editReply('Конфликт завершён. Обнови сводку вручную в панели, проверь права бота.');
+      }
     } catch (error) {
-      await i.editReply('Результат сохранён. Не удалось обновить публикацию, проверь права бота и повтори нажатие.');
+      await i.editReply('Результат сохранён. Не удалось закрыть войс или обновить сообщение. Проверь права бота и повтори нажатие.');
       throw error;
     }
   } finally { resolving.delete(source); }

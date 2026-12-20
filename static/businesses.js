@@ -4,7 +4,34 @@
   const keys = ['low', 'mid', 'high'], labels = ['Обычные', 'Средние', 'Крупные'];
   const list = document.querySelector('#business-list'), valuesBox = document.querySelector('#business-values');
   const money = n => new Intl.NumberFormat('ru-RU').format(n) + ' $';
-  let rows = [], settings, editing = '';
+  let rows = [], settings, catalog = [], editing = '';
+  const catalogForm = document.querySelector('#catalog-form'), catalogList = document.querySelector('#catalog-list');
+  function drawCatalog() {
+    catalogList.replaceChildren();
+    for (const item of catalog) {
+      const line = document.createElement('div'), label = document.createElement('label'), select = document.createElement('select');
+      line.className = 'box';
+      label.textContent = item.name;
+      line.append(label);
+      const owned = rows.some(r => r.name === item.name);
+      const add = document.createElement('button'); add.type = 'button'; add.className = 'secondary';
+      add.textContent = owned ? 'В составе' : 'Добавить в состав'; add.disabled = owned;
+      add.onclick = async () => {
+        try { await api('/api/businesses/set', { name: item.name, tier: item.tier }); await load(); toast('Объект добавлен.'); }
+        catch (error) { toast(error.message); }
+      };
+      if (item.tier === 'district') {
+        const note = document.createElement('small'); note.textContent = 'Район · 12x12'; label.append(note);
+        line.append(add); catalogList.append(line);
+        continue;
+      }
+      for (const city of ['', 'Санни-Бич', 'Даунтаун', 'Парксайд']) {
+        const option = document.createElement('option'); option.value = city; option.textContent = city || 'Не указан';
+        select.append(option);
+      }
+      select.value = item.city; select.dataset.name = item.name; label.append(select); line.append(add); catalogList.append(line);
+    }
+  }
   function drawSettings() {
     settingsForm.elements.channel.value = settings.channel;
     valuesBox.replaceChildren();
@@ -28,7 +55,7 @@
       (unknown ? ' · Без категории: ' + unknown : '');
     for (const row of rows) {
       const line = document.createElement('div'); line.className = 'actions';
-      const name = document.createElement('span'); name.textContent = row.name + ' · ' + (labels[keys.indexOf(row.tier)] || 'Без категории');
+      const name = document.createElement('span'); name.textContent = row.name + ' · ' + (row.tier === 'district' ? 'Район' : labels[keys.indexOf(row.tier)] || 'Без категории');
       const edit = document.createElement('button'); edit.className = 'secondary'; edit.textContent = 'Изменить';
       edit.onclick = () => { editing = row.name_key; addForm.elements.name.value = row.name; addForm.elements.tier.value = row.tier; addForm.elements.name.focus(); };
       const remove = document.createElement('button'); remove.className = 'secondary'; remove.textContent = 'Удалить';
@@ -42,9 +69,15 @@
   }
   async function load() {
     const data = await api('/api/businesses');
-    rows = data.rows; settings = data.settings; drawSettings(); drawRows();
+    rows = data.rows; settings = data.settings; catalog = data.catalog || []; drawSettings(); drawRows(); drawCatalog();
   }
   document.addEventListener('DOMContentLoaded', () => load().catch(error => toast(error.message)));
+  catalogForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const items = [...catalogList.querySelectorAll('select')].map(s => ({ name: s.dataset.name, city: s.value }));
+    try { await api('/api/businesses/catalog', { items }); await load(); toast('Города сохранены.'); }
+    catch (error) { toast(error.message); }
+  });
   settingsForm.addEventListener('submit', async event => {
     event.preventDefault();
     const data = { channel: settingsForm.elements.channel.value.trim(),

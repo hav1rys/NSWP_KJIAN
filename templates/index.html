@@ -201,7 +201,7 @@
         <label>Часовой пояс для времени на скриншоте<input name="timezone" required></label>
         <label class="check-label"><input type="checkbox" name="delete_source"> Удалять исходное сообщение после публикации</label>
         <label class="check-label"><input type="checkbox" name="attach_screenshot"> Прикладывать исходный скриншот</label>
-        <p class="hint">Отправь @time и скриншот. Можно указать тип вручную, например @time 15 | Арт галерея | 12x12 | защита. Число означает минуты до конфликта.</p>
+        <p class="hint">Отправь @time и скриншот. Можно вставить метку времени Discord в начало сообщения перед | Арт-галерея | 12x12 | атака. Также поддерживается @time 21:00 в часовом поясе панели.</p>
       </div>
       <button class="primary" type="submit">Сохранить настройки конфликтов</button>
     </form>
@@ -221,10 +221,16 @@
       <p class="hint">Добавь существующие бизнесы вручную. Для одинаковых объектов используй разные названия, например «Кафе № 1».</p>
       <form id="business-add">
         <label>Название<input name="name" maxlength="70" required></label>
-        <label>Категория<select name="tier"><option value="">Определить автоматически</option><option value="low">Обычные</option><option value="mid">Средние</option><option value="high">Крупные</option><option value="unknown">Без категории</option></select></label>
+        <label>Категория<select name="tier"><option value="">Определить автоматически</option><option value="low">Обычные</option><option value="mid">Средние</option><option value="high">Крупные</option><option value="district">Район</option><option value="unknown">Без категории</option></select></label>
         <button class="secondary" type="submit">Добавить / изменить</button>
       </form>
       <p id="business-total" class="hint"></p><div id="business-list"></div>
+    </div>
+    <div class="box"><h2>Справочник бизнесов и города</h2>
+      <p class="hint">Расположение заполнено по <a href="https://robrun.info/map/" target="_blank" rel="noopener noreferrer">карте ROB RUN</a>. Города можно изменить.</p>
+      <form id="catalog-form"><div id="catalog-list"></div>
+        <button class="primary" type="submit">Сохранить города</button>
+      </form>
     </div>
   </section>
   <section id="config" class="page" hidden>

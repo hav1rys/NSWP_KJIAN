@@ -6,6 +6,7 @@ import { config, one, run } from './store.js';
 import { softwareRoleIds } from './roster-groups.js';
 import { parseConflict } from './conflict-parser.js';
 import { decisionButtons, recordBusinessEvent } from './business-ledger.js';
+import { businessTier } from './business-values.js';
 
 const require = createRequire(import.meta.url);
 const processing = new Set(), errors = new Map();
@@ -43,7 +44,8 @@ function triggerText(message, settings) {
     const role = message.guild.roles.cache.get(id);
     return (settings.time_role ? id === settings.time_role : role?.name.toLowerCase() === 'time') ? '@time' : original;
   });
-  return /(?:^|\s)@time(?:\s|$|\|)/iu.test(text) ? text : null;
+  return /(?:^|\s)@time(?:\s|$|\|)/iu.test(text) || /^\s*<t:\d{9,12}(?::[tTdDfFR])?>\s*\|/.test(text)
+    ? text : null;
 }
 async function imageBytes(attachment) {
   const url = new URL(attachment.url);
@@ -80,10 +82,6 @@ function voiceOverwrites(category, cfg) {
   return [...map.values()];
 }
 async function processMessage(message, settings, command, attachment, log) {
-  const cfg = config(), guild = message.guild;
-  if (!settings.category) throw new Error('Администратору нужно выбрать категорию конфликтов в панели.');
-  const category = await guild.channels.fetch(settings.category);
-  if (category?.type !== ChannelType.GuildCategory) throw new Error('Категория конфликтов не найдена.');
   const bytes = await imageBytes(attachment);
   let parsed = parseConflict(command, '', settings.timezone);
   if (!parsed.complete || !parsed.type) {
@@ -95,6 +93,15 @@ async function processMessage(message, settings, command, attachment, log) {
   if (!parsed.complete) {
     throw new Error('Не удалось уверенно прочитать данные. Отредактируй сообщение: \`@time 15 | Арт галерея | 12x12\`. Число — минут до конфликта.');
   }
+  await publishConflict(message, settings, parsed, { bytes, attachment, log, deleteSource: true });
+}
+export async function publishConflict(message, settings, parsed, options = {}) {
+  const { bytes, attachment, log = () => {}, deleteSource = false } = options;
+  const cfg = config(), guild = message.guild;
+  if (businessTier(parsed.name) === 'district') parsed = { ...parsed, format: { a: 12, b: 12, label: '12x12' } };
+  if (!settings.category) throw new Error('Администратору нужно выбрать категорию конфликтов в панели.');
+  const category = await guild.channels.fetch(settings.category);
+  if (category?.type !== ChannelType.GuildCategory) throw new Error('Категория конфликтов не найдена.');
   const type = parsed.type || settings.default_type || 'attack';
   const icon = type === 'defense' ? '🛡️' : '⚔️';
   const existing = one('SELECT * FROM conflict_posts WHERE source=?', message.id);
@@ -121,17 +128,18 @@ async function processMessage(message, settings, command, attachment, log) {
     const count = parsed.format.a === parsed.format.b ? String(parsed.format.a)
       : parsed.format.a + ' на ' + parsed.format.b;
     const embed = new EmbedBuilder().setTitle(icon + ' ' + parsed.name)
-      .setDescription('**Время:** <t:' + timestamp + ':R>\n**Количество участников:** ' + count);
+      .setDescription('**Время:** <t:' + timestamp + ':t> · <t:' + timestamp + ':R>\n**Количество участников:** ' + count);
     const link = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Войс').setEmoji('🔊')
       .setURL('https://discord.com/channels/' + guild.id + '/' + voice.id);
     const announcement = await message.channel.send({ embeds: [embed],
       components: [new ActionRowBuilder().addComponents(link), decisionButtons(message.id)], allowedMentions: { parse: [] },
-      ...(settings.attach_screenshot ? { files: [{ attachment: bytes,
+      ...(settings.attach_screenshot && bytes && attachment ? { files: [{ attachment: bytes,
         name: 'conflict.' + (/\.(jpe?g)$/i.test(attachment.name || '') ? 'jpg' : 'png') }] } : {}) });
     recordBusinessEvent(message.id, guild.id, parsed.name, type, announcement.id);
-    if (settings.delete_source) await message.delete().catch(error => log('Удаление исходного сообщения: ' + error.message));
+    if (deleteSource && settings.delete_source) await message.delete().catch(error => log('Удаление исходного сообщения: ' + error.message));
     const previousError = errors.get(message.id);
     if (previousError) { await previousError.delete().catch(() => {}); errors.delete(message.id); }
+    return announcement;
   } catch (error) {
     if (mentionMessage) await mentionMessage.delete().catch(() => {});
     if (created && voice) {
