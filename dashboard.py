@@ -16,7 +16,7 @@ from config_store import ROOT, load_config, save_config
 
 load_dotenv(ROOT / ".env")
 HOSTED = bool(os.getenv("PORT") or os.getenv("PANEL_HOSTED") == "1")
-PORT = int(os.getenv("PORT") or 8765)
+PORT = int(os.getenv("PORT") or (3000 if HOSTED else 8765))
 PANEL_PASSWORD = os.getenv("PANEL_PASSWORD", "")
 
 app = Flask(__name__)
