@@ -1,12 +1,16 @@
-import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
+import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
 import { config, one, all, run, batch } from './store.js';
 import { businessKey, businessTier, applyResult, tierKeys, tierNames, totals, businessCategories } from './business-values.js';
+import { auditEvent, auditBotError, publishLossReport } from './clan-audit.js';
+import { one as findStats } from './store.js';
+import { opponentIdentity, resultStatsStatements, publishOpponentReport } from './opponent-stats.js';
 
 const summaries = new Map(), resolving = new Set();
 export function decisionButtons(source, disabled = false) {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('business:win:' + source).setLabel('Победа').setStyle(ButtonStyle.Success).setDisabled(disabled),
-    new ButtonBuilder().setCustomId('business:loss:' + source).setLabel('Поражение').setStyle(ButtonStyle.Danger).setDisabled(disabled)
+    new ButtonBuilder().setCustomId('business:loss:' + source).setLabel('Поражение').setStyle(ButtonStyle.Danger).setDisabled(disabled),
+    new ButtonBuilder().setCustomId('business:cancel:' + source).setLabel('Отменить').setStyle(ButtonStyle.Secondary).setDisabled(disabled)
   );
 }
 export function recordBusinessEvent(source, guild, name, kind, announcement, tier) {
@@ -79,30 +83,71 @@ export function publishBusinessSummary(guild) {
   return next;
 }
 export async function resolveBusiness(i) {
-  const [, result, source] = i.customId.split(':');
+  const parts = i.customId.split(':');
+  const submitted = parts[1] === 'submit';
+  const result = submitted ? parts[2] : parts[1], source = submitted ? parts[3] : parts[2];
   const cfg = config(), layout = cfg.roster_layout || {};
   const roles = [...(layout.leader_roles || []), ...(layout.officer_roles || [])];
   const memberRoles = Array.isArray(i.member.roles) ? new Set(i.member.roles) : i.member.roles.cache;
   if (!roles.some(id => memberRoles?.has(id))) {
     return i.reply({ content: 'Решение доступно лидеру и офицерам.', ephemeral: true });
   }
-  await i.deferReply({ ephemeral: true });
   const event = one('SELECT * FROM business_events WHERE source=? AND guild=?', source, i.guildId);
   const post = one('SELECT announcement,voice FROM conflict_posts WHERE source=? AND guild=?', source, i.guildId);
-  if (!event || post?.announcement !== i.message.id || !['win', 'loss'].includes(result)) {
-    return i.editReply('Конфликт не найден.');
+  if (!event || post?.announcement !== i.message?.id || !['win', 'loss', 'cancel'].includes(result)) {
+    return i.reply({ content: 'Конфликт не найден.', ephemeral: true });
+  }
+  if (!submitted && result !== 'cancel') {
+    const saved = findStats('SELECT opponent,ours,theirs FROM conflict_stats WHERE source=? AND guild=?', source, i.guildId);
+    const input = (id, label, value, max) => {
+      const field = new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(TextInputStyle.Short)
+        .setRequired(true).setMaxLength(max);
+      if (value !== null && value !== undefined && String(value)) field.setValue(String(value));
+      return new ActionRowBuilder().addComponents(field);
+    };
+    const modal = new ModalBuilder().setCustomId('business:submit:' + result + ':' + source)
+      .setTitle(result === 'win' ? 'Победа · данные конфликта' : 'Поражение · данные конфликта')
+      .addComponents(input('opponent', 'Клан соперника', saved?.opponent, 70),
+        input('ours', 'Сколько за нас зашло', saved?.ours, 3),
+        input('theirs', 'Сколько за соперника зашло', saved?.theirs, 3));
+    return i.showModal(modal);
+  }
+  await i.deferReply({ ephemeral: true });
+  let attendance;
+  if (submitted) {
+    try {
+      if (result === 'cancel') throw new Error('Некорректный результат.');
+      const opponent = i.fields.getTextInputValue('opponent');
+      opponentIdentity(opponent);
+      const ours = i.fields.getTextInputValue('ours').trim(), theirs = i.fields.getTextInputValue('theirs').trim();
+      if (!/^\d{1,3}$/.test(ours) || !/^\d{1,3}$/.test(theirs)) throw new Error('Укажи целые числа от 0 до 999.');
+      attendance = { opponent, ours: Number(ours), theirs: Number(theirs) };
+    } catch (error) { return i.editReply(error.message); }
   }
   if (resolving.has(source)) return i.editReply('Решение уже обрабатывается.');
   resolving.add(source);
   try {
     if (event.result && event.result !== result) return i.editReply('Решение уже сохранено. Исправить состав можно в панели.');
     if (!event.result) {
-      const key = businessKey(event.name), action = applyResult(event.kind, result);
+      const key = businessKey(event.name), action = result === 'cancel' ? 'keep' : applyResult(event.kind, result);
       const statements = [['UPDATE business_events SET result=? WHERE source=?', result, source]];
+      if (attendance) statements.push(...resultStatsStatements(source, i.guildId, attendance.opponent, attendance.ours, attendance.theirs));
       if (action === 'add') statements.push(['INSERT OR IGNORE INTO clan_businesses (guild,name_key,name,tier) VALUES (?,?,?,?)',
         i.guildId, key, event.name, event.tier || businessTier(event.name)]);
       if (action === 'remove') statements.push(['DELETE FROM clan_businesses WHERE guild=? AND name_key=?', i.guildId, key]);
+      if (result === 'loss' && event.kind === 'defense') statements.push([
+        'INSERT OR IGNORE INTO business_losses (source,guild,name,tier,at,actor) VALUES (?,?,?,?,?,?)',
+        source, i.guildId, event.name, event.tier || businessTier(event.name), Date.now(), i.user.id
+      ]);
       batch(statements);
+      auditEvent(i.guildId, result === 'cancel' ? 'Конфликт отменён' : 'Результат конфликта',
+        event.name + ' · ' + (result === 'win' ? 'Победа' : result === 'loss' ? 'Поражение' : 'Отмена'), i.user.id);
+    }
+    if (result !== 'cancel') {
+      void publishLossReport(i.guild).catch(error => auditBotError('Отчёт о потерях: ' + error.message));
+    }
+    if (result !== 'cancel') {
+      void publishOpponentReport(i.guild).catch(error => auditBotError('Статистика кланов: ' + error.message));
     }
     try {
       if (post.voice) {

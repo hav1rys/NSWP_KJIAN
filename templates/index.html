@@ -28,6 +28,7 @@
     <button class="nav" data-page="voices"><svg><use href="#voice"/></svg>Голосовые каналы</button>
     <button class="nav" data-page="conflicts"><svg><use href="#file"/></svg>Конфликты</button>
     <button class="nav" data-page="businesses"><svg><use href="#grid"/></svg>Бизнесы клана</button>
+    <button class="nav" data-page="activity"><svg><use href="#terminal"/></svg>Журнал клана</button>
     <button class="nav" data-page="config"><svg><use href="#settings"/></svg>Настройки</button>
     <button class="nav" data-page="logs"><svg><use href="#terminal"/></svg>Журнал</button>
   </nav>
@@ -234,6 +235,26 @@
         <button class="primary" type="submit">Сохранить города</button>
       </form>
     </div>
+  </section>
+  <section id="activity" class="page" hidden>
+    <div class="eyebrow">CLAN ACTIVITY</div><h1>Журнал клана</h1>
+    <p class="subtitle">Действия, ошибки и потери объектов.</p>
+    <form id="activity-settings"><div class="box"><h2>Каналы Discord</h2>
+      <label>ID канала журнала и ошибок<input name="audit_channel" inputmode="numeric" required></label>
+      <label>ID канала отчёта о потерях<input name="losses_channel" inputmode="numeric" required></label>
+      <label>ID канала статистики кланов<input name="opponents_channel" inputmode="numeric" required></label>
+      <button class="primary" type="submit">Сохранить</button>
+      <button class="secondary" type="button" id="publish-losses">Обновить отчёт о потерях</button>
+      <button class="secondary" type="button" id="publish-opponents">Обновить статистику кланов</button>
+    </div></form>
+    <div class="box"><h2>Статистика конфликтов за вайп</h2>
+      <div id="opponent-list"></div>
+      <button class="secondary" type="button" id="new-wipe">Начать новый вайп</button>
+      <p class="hint">Начинает новую статистику. Старые записи остаются в базе.</p>
+    </div>
+    <div class="box"><div class="section-title"><h2>Последние действия</h2>
+      <button class="secondary" id="refresh-activity">Обновить</button></div><div id="activity-list"></div></div>
+    <div class="box"><h2>Потери</h2><div id="loss-list"></div></div>
   </section>
   <section id="config" class="page" hidden>
     <div class="eyebrow">CONFIGURATION</div><h1>Настройки</h1>

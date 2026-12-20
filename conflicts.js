@@ -8,6 +8,9 @@ import { parseConflict } from './conflict-parser.js';
 import { decisionButtons, recordBusinessEvent, businesses, catalog } from './business-ledger.js';
 import { conflictRules } from './business-values.js';
 import { nextScheduledTime } from './conflict-time.js';
+import { auditEvent } from './clan-audit.js';
+import { opponentIdentity, rememberConflict } from './opponent-stats.js';
+import { escapeMarkdown } from 'discord.js';
 
 const require = createRequire(import.meta.url);
 const processing = new Set(), errors = new Map();
@@ -91,14 +94,15 @@ async function processMessage(message, settings, command, attachment, log) {
       if (ocr.confidence >= 40) parsed = parseConflict(command, ocr.text, settings.timezone);
     } catch (error) { log('OCR конфликта: ' + error.message); }
   }
-  if (!parsed.name || !parsed.at) {
-    throw new Error('Не удалось прочитать время и объект. Используй /конфликты или укажи @time 21:00 | Арт-галерея.');
+  if (!parsed.name || !parsed.at || !parsed.opponent) {
+    throw new Error('Укажи время, объект и клан. Пример · @time 21:00 | Арт-галерея | клан: [ABC] Название');
   }
   await publishConflict(message, settings, parsed, { bytes, attachment, log, deleteSource: true });
 }
 export async function publishConflict(message, settings, parsed, options = {}) {
   const { bytes, attachment, log = () => {}, deleteSource = false } = options;
   const cfg = config(), guild = message.guild;
+  const opponent = opponentIdentity(parsed.opponent);
   const rules = conflictRules(parsed.name, businesses(guild.id), catalog());
   parsed = { ...parsed, ...rules, at: nextScheduledTime(parsed.at,
     rules.tier === 'district' ? settings.district_times : settings.business_times) };
@@ -128,7 +132,8 @@ export async function publishConflict(message, settings, parsed, options = {}) {
     const count = parsed.format.a === parsed.format.b ? String(parsed.format.a)
       : parsed.format.a + ' на ' + parsed.format.b;
     const embed = new EmbedBuilder().setTitle(icon + ' ' + parsed.name)
-      .setDescription('**Время:** <t:' + timestamp + ':t> (<t:' + timestamp + ':R>)\n**Количество участников:** ' + count);
+      .setDescription('**Время:** <t:' + timestamp + ':t> (<t:' + timestamp + ':R>)\n**Количество участников:** ' + count +
+        '\n**Соперник:** ' + escapeMarkdown(opponent.name).replace(/@/g, '@\u200b'));
     const link = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Войс').setEmoji('🔊')
       .setURL('https://discord.com/channels/' + guild.id + '/' + voice.id);
     const announcement = await message.channel.send({ content: mentionRole ? '<@&' + mentionRole + '>' : undefined, embeds: [embed],
@@ -137,6 +142,9 @@ export async function publishConflict(message, settings, parsed, options = {}) {
       ...(settings.attach_screenshot && bytes && attachment ? { files: [{ attachment: bytes,
         name: 'conflict.' + (/\.(jpe?g)$/i.test(attachment.name || '') ? 'jpg' : 'png') }] } : {}) });
     recordBusinessEvent(message.id, guild.id, parsed.name, type, announcement.id, rules.tier);
+    rememberConflict(message.id, guild.id, opponent.name);
+    auditEvent(guild.id, 'Конфликт создан', parsed.name + ' · ' + (type === 'defense' ? 'Защита' : 'Атака'),
+      options.actor || message.author?.id || '');
     if (deleteSource && settings.delete_source) await message.delete().catch(error => log('Удаление исходного сообщения: ' + error.message));
     const previousError = errors.get(message.id);
     if (previousError) { await previousError.delete().catch(() => {}); errors.delete(message.id); }

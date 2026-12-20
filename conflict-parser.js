@@ -44,7 +44,8 @@ export function parseConflict(command, ocr = '', timezone = 'Europe/Moscow', now
     return defense === attack ? '' : defense ? 'defense' : 'attack';
   };
   const manualType = parts.slice(1).map(p => /^(?:защита|оборона|defen[cs]e|атака|attack)$/iu.test(p) ? conflictType(p) : '').find(Boolean);
-  const manualName = parts.slice(1).find(p => p && !formatFrom(p) &&
+  const opponent = parts.slice(1).map(p => p.match(/^клан\s*[:=]\s*(.+)$/iu)?.[1]).find(Boolean) || '';
+  const manualName = parts.slice(1).find(p => p && !/^клан\s*[:=]/iu.test(p) && !formatFrom(p) &&
     !/^(?:защита|оборона|defen[cs]e|атака|attack)$/iu.test(p)) || '';
   const nameMatch = ocr.match(/(?:название|объект|бизнес|место)\s*[:—-]\s*([^\r\n]{2,80})/iu);
   const name = (manualName || nameMatch?.[1] || (/(?:арт[\s-]*галерея)/iu.test(ocr) ? 'Арт-галерея' : '')).trim().slice(0, 70);
@@ -60,6 +61,6 @@ export function parseConflict(command, ocr = '', timezone = 'Europe/Moscow', now
     if (clocks.length === 1) at = nextClockTime(Number(clocks[0][1]), Number(clocks[0][2]), timezone, now);
   }
   const type = manualType || conflictType(ocr) || conflictType(parts[0]) || '';
-  return { name, format, at, type, complete: Boolean(name && format && at) };
+  return { name, format, at, type, opponent, complete: Boolean(name && format && at) };
 }
 export { formatFrom, nextClockTime, datedClockTime };

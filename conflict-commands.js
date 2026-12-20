@@ -4,12 +4,14 @@ import { catalog, businesses } from './business-ledger.js';
 import { businessKey, conflictRules } from './business-values.js';
 import { userZone, saveUserZone, parseUserTime, timeSuggestions, mskZones } from './conflict-time.js';
 import { publishConflict } from './conflicts.js';
+import { recentOpponents } from './opponent-stats.js';
 
 export function conflictCommands() {
   return [
     new SlashCommandBuilder().setName('конфликты').setDescription('Создать конфликт клана').setDMPermission(false)
       .addStringOption(o => o.setName('бизнес').setDescription('Выбери бизнес из справочника или введи название').setRequired(true).setAutocomplete(true).setMaxLength(70))
-      .addStringOption(o => o.setName('время').setDescription('Местное время или ближайший слот').setRequired(true).setAutocomplete(true).setMaxLength(100)),
+      .addStringOption(o => o.setName('время').setDescription('Местное время или ближайший слот').setRequired(true).setAutocomplete(true).setMaxLength(100))
+      .addStringOption(o => o.setName('клан').setDescription('Клан соперника').setRequired(true).setAutocomplete(true).setMaxLength(70)),
     new SlashCommandBuilder().setName('часовой-пояс').setDescription('Сохранить личный часовой пояс для конфликтов')
       .setDMPermission(false).addStringOption(o => o.setName('зона').setDescription('Смещение относительно Москвы')
         .setRequired(true).setAutocomplete(true).setMaxLength(80))
@@ -29,6 +31,9 @@ export async function conflictAutocomplete(i) {
   } else if (i.commandName === 'конфликты' && focused.name === 'бизнес') {
     choices = available(i.guildId).catalog.filter(r => (r.name + ' ' + (r.city || '') + (r.tier === 'district' ? ' район' : '')).toLowerCase().includes(query)).slice(0, 25)
       .map(r => ({ name: (r.name + (r.tier === 'district' ? ' · район · 12x12' : r.city ? ' · ' + r.city : '')).slice(0, 100), value: r.name }));
+  } else if (i.commandName === 'конфликты' && focused.name === 'клан') {
+    choices = recentOpponents(i.guildId).filter(r => r.name.toLowerCase().includes(query)).slice(0, 25)
+      .map(r => ({ name: r.name, value: r.name }));
   } else if (i.commandName === 'конфликты' && focused.name === 'время') {
     const settings = config().conflict_settings, data = available(i.guildId);
     let district = false;
@@ -57,7 +62,8 @@ export async function handleConflictCommand(i) {
         !channel.permissionsFor(i.member)?.has(PermissionFlagsBits.ViewChannel)) {
       throw new Error('Нет доступа к каналу конфликтов.');
     }
-    const announcement = await publishConflict({ id: i.id, guild: i.guild, channel }, settings, { name, at });
+    const opponent = i.options.getString('клан', true);
+    const announcement = await publishConflict({ id: i.id, guild: i.guild, channel }, settings, { name, at, opponent }, { actor: i.user.id });
     await i.editReply('Конфликт опубликован · ' + announcement.url);
   } catch (error) { await i.editReply('Не удалось создать конфликт · ' + error.message); }
 }

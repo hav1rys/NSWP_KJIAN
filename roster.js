@@ -12,7 +12,23 @@ const memberCache = new Map(), pendingMembers = new Map();
 const priming = new Map();
 const roleSyncPending = new Map();
 const sharedRoleWrites = new Set();
+const missingRoleMembers = new Map();
 const cacheAge = 5 * 60 * 1000;
+const unknownMember = error => Number(error?.code ?? error?.rawError?.code) === 10007;
+function markMissingMember(guildId, id) {
+  const key = guildId + ':' + id;
+  memberCache.delete(key);
+  missingRoleMembers.set(key, Date.now() + cacheAge);
+}
+export function memberPresenceChanged(guildId, id, joined) {
+  if (!isListed(guildId, id)) return;
+  const key = guildId + ':' + id;
+  memberCache.delete(key);
+  if (joined) missingRoleMembers.delete(key);
+  else markMissingMember(guildId, id);
+  rosterChanged();
+  if (joined) scheduleClanRoleSync();
+}
 export function onRosterChanged(fn) { changed = fn; }
 export function onRosterLiveChange(fn) {
   live.on('change', fn);
@@ -110,6 +126,8 @@ export async function ensureClanRoles(id) {
   const cfg = config(), required = cfg.roster_layout?.clan_roles || [];
   if (!required.length) return;
   const g = guild(), key = g.id + ':' + id;
+  if ((missingRoleMembers.get(key) || 0) > Date.now()) return;
+  missingRoleMembers.delete(key);
   if (roleSyncPending.has(key)) return roleSyncPending.get(key);
   const task = (async () => {
     if (!isListed(g.id, id)) return;
@@ -128,7 +146,10 @@ export async function ensureClanRoles(id) {
     if (!isListed(g.id, id)) return;
     await member.roles.add(missing, 'Обязательная роль клана');
     forgetMemberRoles(g.id, id);
-  })().finally(() => roleSyncPending.delete(key));
+  })().catch(error => {
+    if (unknownMember(error)) { markMissingMember(g.id, id); return; }
+    throw error;
+  }).finally(() => roleSyncPending.delete(key));
   roleSyncPending.set(key, task);
   return task;
 }
@@ -169,9 +190,13 @@ async function syncRankHolders() {
       const missing = required.filter(id => !member.roles.cache.has(id));
       if (!missing.length) continue;
       const key = g.id + ':' + member.id;
+      if ((missingRoleMembers.get(key) || 0) > Date.now()) continue;
       sharedRoleWrites.add(key);
       try { await member.roles.add(missing, 'Обязательная роль клана'); }
-      catch (error) { log('Обязательная роль: ' + error.message); }
+      catch (error) {
+        if (unknownMember(error)) markMissingMember(g.id, member.id);
+        else log('Обязательная роль для ' + member.id + ': ' + error.message);
+      }
       finally {
         const timer = setTimeout(() => sharedRoleWrites.delete(key), 15000);
         timer.unref();

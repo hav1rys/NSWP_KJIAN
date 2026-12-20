@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node index.js",
     "test": "node smoke-test.js",
-    "check": "node --check index.js && node --check discord-auth.js && node --check bot.js && node --check store.js && node --check extensions.js && node --check voice-controls.js && node --check conflicts.js && node --check conflict-parser.js && node --check conflict-commands.js && node --check conflict-time.js && node --check business-ledger.js && node --check business-values.js && node --check feature-defaults.js && node --check checks.js && node --check roster.js && node --check roster-groups.js && node --check roster-layout.js && node --check static/panel.js && node --check static/editor.js && node --check static/roster.js && node --check static/layout.js && node --check static/conflicts.js && node --check static/businesses.js"
+    "check": "node --check panel-sessions.js && node --check index.js && node --check discord-auth.js && node --check bot.js && node --check store.js && node --check extensions.js && node --check voice-controls.js && node --check conflicts.js && node --check conflict-parser.js && node --check conflict-commands.js && node --check conflict-time.js && node --check business-ledger.js && node --check business-values.js && node --check feature-defaults.js && node --check checks.js && node --check roster.js && node --check roster-groups.js && node --check roster-layout.js && node --check static/panel.js && node --check static/editor.js && node --check static/roster.js && node --check static/layout.js && node --check static/conflicts.js && node --check static/businesses.js"
   },
   "engines": { "node": ">=20.0.0" },
   "dependencies": {

@@ -94,6 +94,32 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS business_summaries (
     guild TEXT PRIMARY KEY, channel TEXT NOT NULL, message TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS clan_audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, guild TEXT NOT NULL, at INTEGER NOT NULL,
+    actor TEXT, action TEXT NOT NULL, details TEXT NOT NULL, level TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS business_losses (
+    source TEXT PRIMARY KEY, guild TEXT NOT NULL, name TEXT NOT NULL, tier TEXT NOT NULL,
+    at INTEGER NOT NULL, actor TEXT
+  );
+  CREATE TABLE IF NOT EXISTS loss_reports (
+    guild TEXT PRIMARY KEY, channel TEXT NOT NULL, message TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS stat_wipes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, guild TEXT NOT NULL, started INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS conflict_stats (
+    source TEXT PRIMARY KEY, guild TEXT NOT NULL, wipe INTEGER NOT NULL,
+    opponent TEXT NOT NULL, opponent_key TEXT NOT NULL, created INTEGER NOT NULL,
+    resolved INTEGER, ours INTEGER, theirs INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS opponent_cache (
+    guild TEXT NOT NULL, opponent_key TEXT NOT NULL, name TEXT NOT NULL, expires INTEGER NOT NULL,
+    PRIMARY KEY (guild,opponent_key)
+  );
+  CREATE TABLE IF NOT EXISTS opponent_reports (
+    guild TEXT PRIMARY KEY, channel TEXT NOT NULL, message TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS user_timezones (
     user TEXT PRIMARY KEY, timezone TEXT NOT NULL
   );

@@ -8,13 +8,17 @@ import { formPanel, formModal, customEmbed, submitForm, voiceHub } from './exten
 import { createPersonalVoice, voiceControl, voiceControlSubmit, voiceControlSelect,
   forgetVoicePanel, upgradeVoiceChannel, VoiceControlError } from './voice-controls.js';
 import { canReview, canManageClan, submissionError, fieldError } from './checks.js';
-import { saveMember, rosterChanged, listRoster, excludeMember, discordRolesChanged, scheduleClanRoleSync } from './roster.js';
+import { saveMember, rosterChanged, listRoster, excludeMember, discordRolesChanged, scheduleClanRoleSync,
+  memberPresenceChanged } from './roster.js';
 import { clanManagedRoles, admissionRoles } from './roster-groups.js';
 import { handleConflict, stopConflictWorker } from './conflicts.js';
 import { resolveBusiness } from './business-ledger.js';
 import { conflictCommands, conflictAutocomplete, handleConflictCommand } from './conflict-commands.js';
+import { setAuditGuild, clearAuditGuild, auditBotError, auditEvent } from './clan-audit.js';
+import { handleStatsInteraction, pruneOpponents } from './opponent-stats.js';
 
 let client = null;
+let opponentCleanup;
 let generation = 0;
 const reviewing = new Set();
 const voiceQueues = new Map();
@@ -24,6 +28,9 @@ export function log(message) {
   console.log(line);
   logLines.push(line);
   if (logLines.length > 500) logLines.shift();
+  if (/ошибк|не удалось|unknown member|unknown channel|unknown role|missing permissions|missing access|disallowed intents|недоступен|недоступна/iu.test(message)) {
+    auditBotError(message);
+  }
 }
 export const getLog = () => logLines.join('\n');
 export const botStatus = () => ({ running: !!client, ready: !!client?.isReady() });
@@ -149,6 +156,8 @@ async function review(i, status, cfg) {
     if (status === 'approved') rosterChanged();
     run('INSERT OR REPLACE INTO review_events (application,guild,user,status,reviewed_at) VALUES (?,?,?,?,?)',
       row.id, i.guildId, row.user, status, Date.now());
+    auditEvent(i.guildId, 'Заявка рассмотрена', 'Заявка №' + row.id + ' · ' +
+      (status === 'approved' ? 'Одобрена' : 'Отклонена') + ' · участник ' + row.user, i.user.id);
     await i.message.edit({ embeds: [embed({ ...row, status })], components: [] }).catch(error => log(error.message));
     await i.editReply('Решение сохранено.');
   } finally { reviewing.delete(row.id); }
@@ -393,6 +402,13 @@ export async function startBot() {
   const gen = ++generation;
   current.once(Events.ClientReady, async ready => {
     if (gen !== generation) return;
+    setAuditGuild(cfg.guild_id ? ready.guilds.cache.get(cfg.guild_id) : ready.guilds.cache.first());
+    clearInterval(opponentCleanup);
+    try { pruneOpponents(); } catch (error) { log('Очистка списка кланов: ' + error.message); }
+    opponentCleanup = setInterval(() => {
+      try { pruneOpponents(); } catch (error) { log('Очистка списка кланов: ' + error.message); }
+    }, 60 * 60 * 1000);
+    opponentCleanup.unref();
     log('Бот подключён: ' + ready.user.tag);
     try { initializeRankRoles(cfg.guild_id ? ready.guilds.cache.get(cfg.guild_id) : ready.guilds.cache.first()); }
     catch (error) { log('Настройка ролей: ' + error.message); }
@@ -442,7 +458,8 @@ export async function startBot() {
       }
       const live = config();
       if (i.isChatInputCommand() && ['конфликты', 'часовой-пояс'].includes(i.commandName)) await handleConflictCommand(i);
-      else if (i.isButton() && i.customId.startsWith('business:')) await resolveBusiness(i);
+      else if ((i.isButton() || i.isStringSelectMenu()) && i.customId.startsWith('opstats:')) await handleStatsInteraction(i);
+      else if ((i.isButton() || i.isModalSubmit()) && i.customId.startsWith('business:')) await resolveBusiness(i);
       else if (i.isChatInputCommand() && i.commandName === 'setup') await setup(i, live);
       else if (i.isChatInputCommand() && i.commandName === 'clan-add') await addClanMember(i, live);
       else if (i.isButton() && i.customId.startsWith('clanmanage:')) await rosterButton(i);
@@ -496,9 +513,22 @@ export async function startBot() {
     const oldRoles = [...before.roles.cache.keys()].sort().join(',');
     const newRoles = [...after.roles.cache.keys()].sort().join(',');
     if (oldRoles !== newRoles) {
-      try { discordRolesChanged(before, after); } catch (error) { log('Обновление ролей: ' + error.message); }
+      try {
+        const managed = clanManagedRoles(config());
+        const changes = managed.filter(id => before.roles.cache.has(id) !== after.roles.cache.has(id));
+        if (changes.length) auditEvent(after.guild.id, 'Роли клана изменены', 'Участник ' + after.id +
+          ' · роли ' + changes.join(', '), 'Discord');
+        discordRolesChanged(before, after);
+      } catch (error) { log('Ошибка обновления ролей: ' + error.message); }
     }
   });
+  for (const [event, joined] of [[Events.GuildMemberAdd, true], [Events.GuildMemberRemove, false]]) {
+    current.on(event, member => {
+      if (cfg.guild_id && member.guild.id !== cfg.guild_id) return;
+      try { memberPresenceChanged(member.guild.id, member.id, joined); }
+      catch (error) { log('Состав: ' + error.message); }
+    });
+  }
   for (const event of [Events.GuildRoleCreate, Events.GuildRoleUpdate, Events.GuildRoleDelete,
     Events.ChannelCreate, Events.ChannelUpdate, Events.ChannelDelete]) {
     current.on(event, () => { resourceCache = null; });
@@ -507,6 +537,7 @@ export async function startBot() {
   try { await current.login(secret); }
   catch (error) {
     if (client === current) client = null;
+    clearAuditGuild();
     current.destroy();
     log('Ошибка входа: ' + error.message);
     throw new Error('Не удалось подключиться к Discord. Проверь токен и журнал.');
@@ -514,7 +545,9 @@ export async function startBot() {
 }
 export async function stopBot() {
   ++generation;
+  clearInterval(opponentCleanup);
   const current = client;
   client = null;
+  clearAuditGuild();
   if (current) { await current.destroy(); await stopConflictWorker(); log('Бот остановлен.'); }
 }

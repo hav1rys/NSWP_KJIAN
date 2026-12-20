@@ -34,6 +34,10 @@ export function features(base) {
     channel: '1584264631931772978', values: [250000, 500000, 900000],
     stakes: [50000, 100000, 200000], ...base.business_settings
   };
+  result.activity_settings = {
+    audit_channel: '1571877107594956895', losses_channel: '1584298812543869118',
+    opponents_channel: '1584299199267082420', ...base.activity_settings
+  };
   result.forms = result.forms.map(f => ({
     ...f,
     approved_roles: f.approved_roles ?? (base.approved_role ? [base.approved_role] : []),

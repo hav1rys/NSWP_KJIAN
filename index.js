@@ -3,9 +3,12 @@ import session from 'express-session';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { root, config, saveConfig, token, saveToken } from './store.js';
+import { root, dataDir, config, saveConfig, token, saveToken } from './store.js';
+import { panelSessionSecret, createPanelSessionStore } from './panel-sessions.js';
 import { startBot, stopBot, botStatus, getLog, log, resources, publishForms, createLobby, targetGuild } from './bot.js';
 import { businesses, setBusiness, removeBusiness, publishBusinessSummary, catalog, saveCatalogCities } from './business-ledger.js';
+import { auditEvent, auditRows, lossRows, publishLossReport } from './clan-audit.js';
+import { currentWipe, newWipe, statsRows, groupOpponents, summarize, publishOpponentReport } from './opponent-stats.js';
 import { businessKey, businessTier, businessCategories } from './business-values.js';
 import { checksConfig, normalizeRule } from './checks.js';
 import { rosterWithRoles, rosterOptions, searchMembers, memberProfile, saveMember, importMembers, removeRoster, excludeMember,
@@ -45,7 +48,8 @@ app.use((req, res, next) => {
 app.use(express.urlencoded({ extended: false, limit: '4kb' }));
 app.use(express.json({ limit: '16kb' }));
 app.use(session({
-  name: 'clan.sid', secret: randomBytes(48).toString('hex'), resave: false, saveUninitialized: false,
+  name: 'clan.sid', secret: panelSessionSecret(dataDir), store: createPanelSessionStore(session.Store, dataDir),
+  resave: false, saveUninitialized: false,
   cookie: { httpOnly: true, secure: hosted, sameSite: 'lax', maxAge: 8 * 60 * 60 * 1000 }
 }));
 function completeLogin(req, res, discordId = null) {
@@ -143,15 +147,15 @@ app.post('/logout', (req, res) => {
 });
 const html = readFileSync(resolve(root, 'templates/index.html'), 'utf8')
   .replaceAll("{{ url_for('static', filename='panel.css') }}", '/static/panel.css');
-const pages = ['overview', 'forms', 'voices', 'roster', 'conflicts', 'businesses', 'config', 'logs'];
+const pages = ['overview', 'forms', 'voices', 'roster', 'conflicts', 'businesses', 'activity', 'config', 'logs'];
 app.get('/', (_req, res) => res.redirect('/panel/overview'));
 app.get('/panel/:page', (req, res) => {
   const page = req.params.page;
   if (!pages.includes(page)) return res.sendStatus(404);
   const scripts = ['panel', ...(['forms', 'voices'].includes(page) ? ['editor'] : []),
     ...(page === 'roster' ? ['roster', 'layout'] : []), ...(page === 'conflicts' ? ['conflicts'] : []),
-    ...(page === 'businesses' ? ['businesses'] : [])];
-  const body = html.replace(/<section id="(overview|forms|voices|roster|conflicts|businesses|config|logs)" class="page"[^>]*>[\s\S]*?<\/section>/g,
+    ...(page === 'businesses' ? ['businesses'] : []), ...(page === 'activity' ? ['activity'] : [])];
+  const body = html.replace(/<section id="(overview|forms|voices|roster|conflicts|businesses|activity|config|logs)" class="page"[^>]*>[\s\S]*?<\/section>/g,
     (section, id) => id === page ? section.replace(' class="page" hidden', ' class="page"') : '')
     .replace('{{ page }}', page).replace('{{ csrf }}', req.session.csrf)
     .replace('{{ page_scripts }}', scripts.map(name => '<script src="/static/' + name + '.js"></script>').join(''));
@@ -179,9 +183,41 @@ app.post('/api/config', (req, res) => {
 });
 const snowflake = value => typeof value === 'string' && /^\d{17,20}$/.test(value) && BigInt(value) < 2n ** 64n;
 const idList = value => Array.isArray(value) && value.length <= 50 && value.every(snowflake);
+const panelAudit = (req, action, details = '') => auditEvent(config().guild_id || undefined, action, details,
+  req.session.discordId || 'Панель');
 const businessRoute = fn => async (req, res) => {
   try { res.json(await fn(req)); } catch (error) { res.status(400).json({ error: error.message }); }
 };
+app.get('/api/activity', businessRoute(async () => {
+  const guild = targetGuild(config().guild_id);
+  return { settings: config().activity_settings, events: auditRows(guild.id), losses: lossRows(guild.id).slice(0, 100) };
+}));
+app.post('/api/activity/settings', businessRoute(async req => {
+  const { audit_channel, losses_channel, opponents_channel } = req.body || {};
+  if (![audit_channel, losses_channel, opponents_channel].every(snowflake)) throw new Error('Проверь ID каналов.');
+  saveConfig({ ...config(), activity_settings: { audit_channel, losses_channel, opponents_channel } });
+  panelAudit(req, 'Настройки журнала изменены'); return { ok: true };
+}));
+app.post('/api/activity/publish-losses', businessRoute(async req => {
+  const guild = targetGuild(config().guild_id), message = await publishLossReport(guild);
+  panelAudit(req, 'Отчёт о потерях обновлён'); return { message };
+}));
+app.get('/api/activity/opponents', businessRoute(async () => {
+  const guild = targetGuild(config().guild_id), rows = statsRows(guild.id);
+  return { wipe: currentWipe(guild.id), totals: summarize(rows),
+    groups: groupOpponents(rows).map(g => ({ name: g.name, ...summarize(g.rows) })) };
+}));
+app.post('/api/activity/publish-opponents', businessRoute(async req => {
+  const guild = targetGuild(config().guild_id), message = await publishOpponentReport(guild);
+  panelAudit(req, 'Статистика кланов обновлена'); return { message };
+}));
+app.post('/api/activity/new-wipe', businessRoute(async req => {
+  if (req.body?.confirm !== 'NEW_WIPE') throw new Error('Подтверди начало нового вайпа.');
+  const guild = targetGuild(config().guild_id), wipe = newWipe(guild.id);
+  panelAudit(req, 'Начат новый вайп', String(wipe.id));
+  await Promise.allSettled([publishOpponentReport(guild), publishLossReport(guild)]);
+  return { wipe };
+}));
 app.get('/api/businesses', businessRoute(async () => {
   const guild = targetGuild(config().guild_id);
   return { rows: businesses(guild.id), settings: config().business_settings, catalog: catalog() };
@@ -203,12 +239,13 @@ app.post('/api/businesses/set', businessRoute(async req => {
   const previous = String(req.body?.previous || '');
   if (previous && (previous.length > 100 || businessKey(previous) !== previous)) throw new Error('Некорректное название.');
   setBusiness(guild.id, name, tier, previous);
+  panelAudit(req, 'Владение изменено', name);
   return { ok: true };
 }));
 app.post('/api/businesses/remove', businessRoute(async req => {
   const guild = targetGuild(config().guild_id), key = String(req.body?.key || '');
   if (!key || key.length > 100 || businessKey(key) !== key) throw new Error('Некорректное название.');
-  removeBusiness(guild.id, key); return { ok: true };
+  removeBusiness(guild.id, key); panelAudit(req, 'Объект удалён из владений', key); return { ok: true };
 }));
 app.post('/api/businesses/publish', businessRoute(async () => {
   const guild = targetGuild(config().guild_id);
@@ -307,15 +344,16 @@ app.post('/api/roster/:id', rosterRoute(async req => {
       Array.isArray(values) || Object.entries(values).some(([k, v]) =>
         !identifier(k) || typeof v !== 'string' || v.length > 1000)) throw new Error('Проверь данные участника.');
   await saveMember(req.params.id, form_id, values, roles, sync_roles === true, apply_nickname === true);
+  panelAudit(req, 'Участник изменён', req.params.id);
   return { ok: true };
 }));
 app.post('/api/roster/:id/remove', rosterRoute(async req => {
   if (!snowflake(req.params.id)) throw new Error('Некорректный ID.');
-  removeRoster(req.params.id); return { ok: true };
+  removeRoster(req.params.id); panelAudit(req, 'Участник удалён из списка', req.params.id); return { ok: true };
 }));
 app.post('/api/roster/:id/exclude', rosterRoute(async req => {
   if (!snowflake(req.params.id)) throw new Error('Некорректный ID.');
-  await excludeMember(req.params.id); return { ok: true };
+  await excludeMember(req.params.id); panelAudit(req, 'Участник исключён', req.params.id); return { ok: true };
 }));
 const shortText = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const identifier = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,36}$/.test(value);

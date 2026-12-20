@@ -66,6 +66,17 @@ const dir = mkdtempSync(join(tmpdir(), 'clan-control-test-'));
 process.env.DATA_DIR = dir;
 try {
   const { one, run } = await import('./store.js');
+  const { createPanelSessionStore, panelSessionSecret } = await import('./panel-sessions.js');
+  class TestStore {}
+  const sessionStore = createPanelSessionStore(TestStore, dir);
+  const callStore = (method, ...args) => new Promise((resolve, reject) =>
+    sessionStore[method](...args, (error, value) => error ? reject(error) : resolve(value)));
+  const sid = 'test_session_12345678901234567890';
+  await callStore('set', sid, { cookie: { expires: new Date(Date.now() + 60000) }, auth: true });
+  assert.equal((await callStore('get', sid)).auth, true);
+  await callStore('destroy', sid);
+  assert.equal(await callStore('get', sid), null);
+  assert.equal(panelSessionSecret(dir), panelSessionSecret(dir));
   const { parseUserTime, saveUserZone, userZone, nextScheduledTime, mskZones } = await import('./conflict-time.js');
   saveUserZone('1571878562988826724', 'MSK+1');
   assert.equal(userZone('1571878562988826724'), 'MSK+1');
