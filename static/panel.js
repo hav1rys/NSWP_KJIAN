@@ -37,6 +37,10 @@ function showPage(page) {
 document.querySelectorAll("[data-page]").forEach(el => {
   el.addEventListener("click", () => showPage(el.dataset.page));
 });
+$("#logout").onclick = async () => {
+  try { await api("/logout", {}); window.location.assign("/login"); }
+  catch (error) { toast(error.message); }
+};
 
 async function refreshState(fill = false) {
   try {

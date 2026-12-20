@@ -8,13 +8,17 @@ import { startBot, stopBot, botStatus, getLog, log, resources, publishForms, cre
 import { checksConfig, normalizeRule } from './checks.js';
 import { rosterWithRoles, rosterOptions, searchMembers, memberProfile, saveMember, importMembers, removeRoster, excludeMember, onRosterChanged } from './roster.js';
 import { layout, saveLayout, renderLayout, publishLayout, scheduleLayoutUpdate } from './roster-layout.js';
+import { DISCORD_ADMIN_ID, discordAuthConfig, newDiscordAuthorization, validDiscordState, discordIdentity } from './discord-auth.js';
 onRosterChanged(scheduleLayoutUpdate);
 
 
 const hosted = !!process.env.PORT || process.env.PANEL_HOSTED === '1';
 const port = Number(process.env.PORT || (hosted ? 3000 : 8765));
 const password = process.env.PANEL_PASSWORD || '';
-if (hosted && password.length < 12) {
+const discordOAuth = discordAuthConfig();
+const discordRequested = ['DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET', 'DISCORD_REDIRECT_URI']
+  .some(key => Boolean(process.env[key]?.trim()));
+if (hosted && !discordRequested && password.length < 12) {
   console.error('Укажи PANEL_PASSWORD минимум из 12 символов для размещения на хостинге.');
   process.exit(1);
 }
@@ -41,10 +45,11 @@ app.use(session({
   name: 'clan.sid', secret: randomBytes(48).toString('hex'), resave: false, saveUninitialized: false,
   cookie: { httpOnly: true, secure: hosted, sameSite: 'lax', maxAge: 8 * 60 * 60 * 1000 }
 }));
-function completeLogin(req, res) {
+function completeLogin(req, res, discordId = null) {
   req.session.regenerate(error => {
     if (error) return res.sendStatus(500);
     req.session.auth = true;
+    if (discordId) req.session.discordId = discordId;
     req.session.csrf = randomBytes(32).toString('hex');
     req.session.save(saveError => {
       if (saveError) return res.sendStatus(500);
@@ -58,29 +63,79 @@ const attempts = new Map();
 const loginHtml = readFileSync(resolve(root, 'templates/login.html'), 'utf8')
   .replaceAll("{{ url_for('static', filename='panel.css') }}", '/static/panel.css')
   .replaceAll("{{ url_for('login') }}", '/login');
+function renderLogin(error = '') {
+  const methods = discordRequested
+    ? discordOAuth
+      ? '<a class="discord-login primary" href="/auth/discord">Войти через Discord</a>'
+      : '<p class="login-error">Заполни DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET и DISCORD_REDIRECT_URI в настройках хостинга.</p>'
+    : hosted
+      ? '<form method="post" action="/login"><label>Пароль<input type="password" name="password" required autocomplete="current-password"></label><button class="primary" type="submit">Войти</button></form>'
+      : '<p class="hint">Открой ссылку входа из консоли приложения.</p>';
+  return loginHtml.replace('{{ login_methods }}', methods)
+    .replace('{{ login_error }}', error ? '<p class="login-error">' + error + '</p>' : '');
+}
 app.get('/login', (req, res) => {
-  if (hosted) return res.type('html').send(loginHtml.replace(/{% if error %}[\s\S]*?{% endif %}/g, ''));
-  if (!equal(req.query.key, accessKey)) return res.sendStatus(403);
-  completeLogin(req, res);
+  if (!hosted && req.query.key) {
+    if (!equal(req.query.key, accessKey)) return res.sendStatus(403);
+    return completeLogin(req, res);
+  }
+  const errors = {
+    denied: 'Доступ разрешён только владельцу панели.',
+    expired: 'Попытка входа устарела. Попробуй снова.',
+    failed: 'Не удалось войти через Discord. Попробуй снова.'
+  };
+  res.type('html').send(renderLogin(typeof req.query.error === 'string' && Object.hasOwn(errors, req.query.error)
+    ? errors[req.query.error] : ''));
 });
 app.post('/login', (req, res) => {
-  if (!hosted) return res.sendStatus(403);
+  if (!hosted || discordRequested) return res.sendStatus(403);
   const key = req.ip, now = Date.now();
   const recent = (attempts.get(key) || []).filter(t => now - t < 60000);
   if (recent.length >= 10) return res.status(429).send('Слишком много попыток. Попробуй через минуту.');
   if (!equal(req.body?.password, password)) {
     attempts.set(key, [...recent, now]);
-    return res.status(401).type('html').send(loginHtml.replace(/{% if error %}[\s\S]*?{% endif %}/g, '<p class="login-error">Неверный пароль.</p>'));
+    return res.status(401).type('html').send(renderLogin('Неверный пароль.'));
   }
   attempts.delete(key);
   completeLogin(req, res);
 });
+app.get('/auth/discord', (req, res) => {
+  if (!discordOAuth) return res.sendStatus(404);
+  const attempt = newDiscordAuthorization(discordOAuth);
+  req.session.discordAttempt = { state: attempt.state, verifier: attempt.verifier, created: attempt.created };
+  req.session.save(error => error ? res.sendStatus(500) : res.redirect(attempt.url));
+});
+app.get('/auth/discord/callback', async (req, res) => {
+  if (!discordOAuth) return res.sendStatus(404);
+  const attempt = req.session.discordAttempt;
+  delete req.session.discordAttempt;
+  if (!validDiscordState(attempt, req.query.state)) return res.redirect('/login?error=expired');
+  if (req.query.iss && req.query.iss !== 'https://discord.com') return res.redirect('/login?error=failed');
+  if (typeof req.query.code !== 'string' || !req.query.code || req.query.code.length > 1024) {
+    return res.redirect('/login?error=failed');
+  }
+  try {
+    const user = await discordIdentity(discordOAuth, req.query.code, attempt.verifier);
+    if (user.id !== DISCORD_ADMIN_ID || user.bot) return res.redirect('/login?error=denied');
+    return completeLogin(req, res, user.id);
+  } catch {
+    return res.redirect('/login?error=failed');
+  }
+});
 
 app.use((req, res, next) => {
   if (!req.session.auth) return req.path === '/' ? res.redirect('/login') : res.sendStatus(403);
+  if (hosted && discordRequested && req.session.discordId !== DISCORD_ADMIN_ID) return res.sendStatus(403);
 
   if (req.method !== 'GET' && !equal(req.get('X-CSRF-Token'), req.session.csrf)) return res.sendStatus(403);
   next();
+});
+app.post('/logout', (req, res) => {
+  req.session.destroy(error => {
+    if (error) return res.sendStatus(500);
+    res.clearCookie('clan.sid', { httpOnly: true, secure: hosted, sameSite: 'lax' });
+    res.json({ ok: true });
+  });
 });
 const html = readFileSync(resolve(root, 'templates/index.html'), 'utf8')
   .replaceAll("{{ url_for('static', filename='panel.css') }}", '/static/panel.css')

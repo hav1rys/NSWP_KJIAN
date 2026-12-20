@@ -7,13 +7,12 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='panel.css') }}">
 </head>
 <body class="login-body">
-  <form class="box login-box" method="post" action="{{ url_for('login') }}">
+  <div class="box login-box">
     <div class="eyebrow">CLAN CONTROL</div>
     <h1>Вход в панель</h1>
-    <p class="subtitle">Введи пароль администратора панели.</p>
-    <label>Пароль<input type="password" name="password" required autocomplete="current-password"></label>
-    {% if error %}<p class="login-error">{{ error }}</p>{% endif %}
-    <button class="primary" type="submit">Войти</button>
-  </form>
+    <p class="subtitle">Вход для администратора панели.</p>
+    {{ login_error }}
+    {{ login_methods }}
+  </div>
 </body>
 </html>
